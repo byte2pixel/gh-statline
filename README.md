@@ -24,16 +24,17 @@ and commenting, across the repos your team actually works in.
   review outcomes, cycle-time trend, who-reviews-whom matrix, first-review
   latency, PR sizes, open-PR aging, and an activity punch card, topped by
   stat tiles comparing the window to the previous one (▲/▼ deltas appear
-  once the cache covers both). Any card expands to a scrollable fullscreen
-  view; the review matrix pans with its name labels pinned, and `o` on the
-  open-PR card opens a stale PR in your browser.
+  once every repo in view is cached that far back). Any card expands to a
+  scrollable fullscreen view; the review matrix pans with its name labels
+  pinned, and `o` on the open-PR card opens a stale PR in your browser.
 - **Trends** — where the numbers are heading: a card per headline metric
   showing its 12-week trajectory with week-over-week deltas, plus a movers
   card for the members whose recent volume rose or fell the most
   ("reviews 2 → 8, up 4w running"). Cards expand to fullscreen —
   count metrics break down into per-member weekly sparklines, movers drop
   the top-3 cap. Weekly buckets are fixed regardless of the time window,
-  and the series only reaches as far back as the cache honestly covers.
+  and the series only reaches as far back as the cache honestly covers
+  every repo in view.
 - **Person drill-down** — headline stats, daily activity sparkline, and a
   per-repo breakdown for any teammate.
 - **Time windows** — cycle 7/14/30/90-day presets with `w`, or pick a custom
@@ -55,10 +56,10 @@ and commenting, across the repos your team actually works in.
   headless `gh statline sync` keeps the cache warm from cron.
 - **Sync status** — `S` in the app, or `gh statline doctor` from a script:
   when each repo last synced cleanly, how far back the cache honestly
-  covers, and the error from any repo that is failing. A repo that stops
-  syncing — renamed, made private, deleted — otherwise shows up only as
-  numbers that quietly stop moving, so the status bar carries a persistent
-  warning while any repo is failing.
+  covers each one and the team as a whole, and the error from any repo that
+  is failing. A repo that stops syncing — renamed, made private, deleted —
+  otherwise shows up only as numbers that quietly stop moving, so the status
+  bar carries a persistent warning while any repo is failing.
 - **Export** — `y` copies the current view as a Markdown table for standups,
   retros, and 1:1 notes; `gh statline export` does the same headlessly, as
   Markdown, CSV or JSON, for a spreadsheet, a dashboard or a cron job. Every
@@ -105,9 +106,9 @@ gh statline --config ./team.yml --db ./team.db sync   # other files, on any comm
 ```
 
 `doctor` reports, for every configured repo, when it last synced cleanly,
-how far back the cache honestly covers, and why the last sync failed. It
-never contacts GitHub, so it works offline and on local-only teams, and it
-exits non-zero when any repo is failing — pair it with `sync` in cron to
+how far back the cache honestly covers, and why the last sync failed. The
+team's coverage date is that of its shallowest repo. It never contacts
+GitHub, so it works offline and on local-only teams, and it exits non-zero when any repo is failing — pair it with `sync` in cron to
 catch a repo that has quietly stopped updating (renamed, made private, or
 deleted) instead of trusting numbers that stopped moving. It also says how
 many reviews are still awaiting classification (see "Metric definitions"):
@@ -298,6 +299,11 @@ scratch profile, or the seeded demo team, away from your real config.
   `sync --backfill N`. Fetched data is never deleted, so local coverage
   grows the longer you use statline; the tile deltas turn on per window
   once the cache provably covers the previous period.
+- Coverage is only as deep as the shallowest repo in view: the team's
+  repos, or the ones picked with `R`. A period delta or a trend week needs
+  every one of them to reach back that far, so adding a repo to a team can
+  take them away until it is synced as deep as the window needs or enough
+  time has passed.
 
 ## Development
 

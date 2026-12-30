@@ -117,9 +117,12 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   list moved underneath it (`maxWalkAttempts`; the last attempt commits
   anyway). So PRs untouched since before the horizon are invisible.
 - **Coverage honesty.** `CoverageFloor` gates the tile deltas and trends
-  length so we never show numbers the cache can't back; `backfill_until`
-  records the depth a walk actually reached, not the configured horizon.
-  Preserve that when adding views.
+  length so we never show numbers the cache can't back: it is the latest
+  `backfill_until` among the repos in scope (the team's, narrowed by the repo
+  filter), since before it at least one of them has no data, and it is
+  unknown until each of them has one. `backfill_until` records the depth a
+  walk actually reached, not the configured horizon. Preserve that when
+  adding views.
 - **`SavePullRequests` is delete-and-replace** for a PR's reviews and
   comments: re-syncs are idempotent and dismissals and deletions need no
   diffing.
@@ -150,8 +153,7 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   `repoScope()` scope the rows. Every query over `pull_requests` has
   `repoScope()`.
 - Bind `namedArgs(f, w)` (`:team`, `:start`, `:end`, `:repos`); a statement
-  omits what it does not need. New queries use no positional `?`
-  (`CoverageFloor` still binds one; don't copy it).
+  omits what it does not need. New queries use no positional `?`.
 - The person queries (`PersonRepos`, `PersonActivity`) add `:login` and do
   **not** apply `visibleMember`: they trust the caller to pass a login that
   `TeamStats` returned. A new caller must do the same.

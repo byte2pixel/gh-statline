@@ -44,7 +44,7 @@ type MemberTrend struct {
 func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, error) {
 	end := now.Unix() + 1
 	n := weeks
-	floor, ok := CoverageFloor(dbh, f.TeamID)
+	floor, ok := CoverageFloor(dbh, f)
 	if !ok {
 		n = 0
 	} else if covered := int((end - floor) / weekSecs); covered < n {

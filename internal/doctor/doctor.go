@@ -74,9 +74,9 @@ type Report struct {
 	NoSync bool // local-only team: nothing here was ever going to sync
 	Rows   []Row
 	// Covers is the date the cache is trustworthy back to for the whole
-	// team (metrics.CoverageFloor), empty until every repo has completed a
-	// walk. It is the same floor that gates the trends view, so a blank
-	// Trends page is explained here.
+	// team (metrics.CoverageFloor, unfiltered), empty until every repo has
+	// completed a walk. It is the floor that gates the trends view with no
+	// repo filter on, so a blank Trends page is explained here.
 	Covers      string
 	Failing     int
 	NeverSynced int
@@ -157,7 +157,7 @@ func Load(store *db.Store, team config.Team, teamID int64, now time.Time) (Repor
 	}
 	// CoverageFloor reports ok=false for its own query errors too, which
 	// costs the coverage line and nothing else.
-	floor, hasFloor := metrics.CoverageFloor(store.DB, teamID)
+	floor, hasFloor := metrics.CoverageFloor(store.DB, metrics.Filter{TeamID: teamID})
 	rep := Build(team, states, floor, hasFloor, now)
 	repoIDs := make([]int64, 0, len(states))
 	for _, st := range states {
