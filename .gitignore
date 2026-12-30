@@ -7,7 +7,7 @@ dist/
 
 # Test artifacts
 *.test
-coverage.out
+coverage.txt
 
 # Editor/OS noise
 .idea/
