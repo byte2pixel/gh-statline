@@ -28,15 +28,16 @@ Useful dev tools:
 - The dump harness renders any view headlessly:
   `STATLINE_DUMP=1 go test ./internal/tui/app -run TestDumpView -v` — see
   `internal/tui/app/dump_test.go` for `STATLINE_DUMP_VIEW`/`_PRE`/`_POST`.
-- CI parity is `golangci-lint run` (errcheck included), not bare `go vet`.
-  CI pins **golangci-lint v2.16.0** in `.github/workflows/ci.yml`; match it
-  locally, and bump both together.
+- Before you push, run the commands in
+  [AGENTS.md "Before you push"](AGENTS.md#before-you-push): they set the Go
+  toolchain CI uses. CI pins **golangci-lint v2.16.0** in
+  `.github/workflows/ci.yml`; bump it, this line and AGENTS.md together.
 
 ## Pull requests
 
 - Keep PRs focused; unrelated refactors make review slower.
-- CI must pass: build + tests on Linux/macOS/Windows, `-race`, and
-  golangci-lint. Run `gofmt` before pushing.
+- CI must pass: build + tests on Linux/macOS/Windows, `-race`,
+  golangci-lint, `govulncheck` and SonarCloud. Run `gofmt` before pushing.
 - New metrics or metric changes need golden tests in
   `internal/metrics` — the numbers are the product, so they're pinned
   exactly.
