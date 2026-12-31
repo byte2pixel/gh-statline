@@ -273,3 +273,18 @@ func TestTrendsCoverageLineNamesASingleWeek(t *testing.T) {
 		t.Errorf("one-week coverage line missing %q:\n%s", want, view)
 	}
 }
+
+// Below four weeks of history the movers card read "Movers unlock at 4 weeks
+// of history" twice, in its heading and again in its body, a wording bug. The
+// message has to stay, since it is all the card shows until then.
+func TestTrendsMoversUnlockMessageShowsOnce(t *testing.T) {
+	const msg = "unlock at 4 weeks of history"
+	tr := newTestTrends(100, 28, exportTrends())
+	if view := plain(tr.View()); strings.Count(view, msg) != 1 {
+		t.Errorf("grid shows %q %d times, want once:\n%s", msg, strings.Count(view, msg), view)
+	}
+	tr.grid.openFull("movers")
+	if view := plain(tr.View()); strings.Count(view, msg) != 1 {
+		t.Errorf("fullscreen shows %q %d times, want once:\n%s", msg, strings.Count(view, msg), view)
+	}
+}

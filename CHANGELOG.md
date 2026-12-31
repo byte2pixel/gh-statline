@@ -28,6 +28,9 @@
   `S` and `doctor` print is the team's shallowest.
 - With a single week of history, the trends page and its export now say
   `1 week`. Before, they said `1 weeks`.
+- With less than four weeks of history, the movers card on the trends page
+  says once, in its heading, that movers unlock at 4 weeks. Before, the card's
+  body repeated it.
 - A repository left unsynced for longer than `backfill_days` (120 by default)
   now catches up on the whole pause. Before, the next sync stopped at
   `backfill_days`: PRs last updated between the old sync and that point were
