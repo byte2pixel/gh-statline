@@ -499,3 +499,41 @@ func TestNoVisibleMembersIsEmptyNotAnError(t *testing.T) {
 			len(s.Dash.Rows), s.Dash.Matrix.Logins, s.Dash.Aging.Total, s.Dash.Punch.Total)
 	}
 }
+
+// Stated intent: hidden-member visibility is enforced inside PersonRepos and
+// PersonActivity, not left to their callers. Each login here has activity in
+// the window that an unscoped query would return; sam is not on the roster.
+func TestPersonQueriesRefuseExcludedMembers(t *testing.T) {
+	store, f, repoID := exclusionFixture(t)
+	addExcludedNoise(t, store, repoID)
+	now := fixedNow.Unix()
+	if err := store.SavePullRequests([]db.PullRequest{
+		{
+			ID: "PR_SAM", RepoID: repoID, Number: 20, Author: "sam", Title: "outside work",
+			State: "OPEN", CreatedAt: now - 2*day, UpdatedAt: now - 2*day,
+		},
+		{
+			ID: "PR_BOB", RepoID: repoID, Number: 21, Author: "bob", Title: "reviewed from outside",
+			State: "OPEN", CreatedAt: now - 2*day, UpdatedAt: now - day,
+			Reviews:  []db.Review{{ID: "RS1", Author: "sam", State: "COMMENTED", SubmittedAt: now - day, CommentCount: 1}},
+			Comments: []db.IssueComment{{ID: "CS1", Author: "sam", CreatedAt: now - day}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, login := range []string{"carol", "Carol", "svc-bot", "renovate-team", "sam"} {
+		d, err := LoadPerson(store.DB, f, LastDays(30, fixedNow), login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Repos) != 0 {
+			t.Errorf("%s: repo rows %+v, want none", login, d.Repos)
+		}
+		for day, n := range d.Activity {
+			if n != 0 {
+				t.Errorf("%s: activity %v on day %d, want a flat line", login, n, day)
+			}
+		}
+	}
+}

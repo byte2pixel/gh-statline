@@ -3,6 +3,8 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/byte2pixel/gh-statline/internal/config"
@@ -153,10 +155,40 @@ func (s *Store) SavePullRequests(prs []PullRequest) error {
 	return tx.Commit()
 }
 
+// saveUser records an actor, keeping one spelling per account. GitHub logins
+// ignore case and every fetch carries the current spelling, while the metric
+// queries compare logins exactly: an account that changed its capitals has its
+// cached rows renamed first, or its numbers would split in two.
 func saveUser(tx *sql.Tx, login string, isBot bool) error {
-	_, err := tx.Exec(`INSERT INTO users (login, is_bot) VALUES (?, ?)
+	var held string
+	err := tx.QueryRow(`SELECT login FROM users WHERE login = ? COLLATE NOCASE`, login).Scan(&held)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return err
+	case held != login:
+		if err := respell(tx, held, login); err != nil {
+			return fmt.Errorf("renaming %s to %s: %w", held, login, err)
+		}
+	}
+	_, err = tx.Exec(`INSERT INTO users (login, is_bot) VALUES (?, ?)
 		ON CONFLICT (login) DO UPDATE SET is_bot = excluded.is_bot`, login, boolToInt(isBot))
 	return err
+}
+
+// respell renames a login in every column that holds an actor.
+func respell(tx *sql.Tx, from, to string) error {
+	for _, q := range []string{
+		`UPDATE users SET login = ? WHERE login = ?`,
+		`UPDATE pull_requests SET author_login = ? WHERE author_login = ?`,
+		`UPDATE reviews SET author_login = ? WHERE author_login = ?`,
+		`UPDATE issue_comments SET author_login = ? WHERE author_login = ?`,
+	} {
+		if _, err := tx.Exec(q, to, from); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SyncState is the per-repo incremental-sync bookkeeping.

@@ -277,6 +277,8 @@ scratch profile, or the seeded demo team, away from your real config.
   its close, like a merge is counted in the window holding its merge. The
   rate beside it (tiles, person page) is abandoned over merged plus
   abandoned in the same window, and is left out when nothing was resolved.
+- A roster login names its GitHub account in any capitals, as GitHub itself
+  reads it; the views show GitHub's spelling once the cache has it.
 - Hidden members and bots are excluded as actors from every number,
   including the charts: what the team table shows and what the charts total
   are the same set of people. Their activity towards a visible member still

@@ -12,6 +12,7 @@ import (
 	"github.com/byte2pixel/gh-statline/internal/db"
 	"github.com/byte2pixel/gh-statline/internal/doctor"
 	"github.com/byte2pixel/gh-statline/internal/syncer"
+	"github.com/byte2pixel/gh-statline/internal/tui/pages"
 )
 
 func shiftS() tea.KeyPressMsg {
@@ -57,6 +58,51 @@ func TestSyncStatusKeyToggles(t *testing.T) {
 		if m.nav.cur != want {
 			t.Fatalf("route = %d, want %d", m.nav.cur, want)
 		}
+	}
+}
+
+// repoRow is the cells of one repository's line on the member page.
+func repoRow(m Model, repo string) []string {
+	for _, line := range strings.Split(stripANSI(m.person.View()), "\n") {
+		if cells := strings.Fields(line); len(cells) > 1 && cells[0] == repo {
+			return cells
+		}
+	}
+	return nil
+}
+
+// Bug: a member page left behind sync status kept its old numbers when a sync
+// finished meanwhile, because only the page on screen was reloaded.
+func TestMemberPageReloadsOnTheWayBackFromSyncStatus(t *testing.T) {
+	for name, back := range map[string]tea.KeyPressMsg{"S": shiftS(), "esc": {Code: tea.KeyEscape}} {
+		t.Run(name, func(t *testing.T) {
+			deps := testDeps(t)
+			m := teamWithRows(t, deps)
+			model, cmd := m.Update(pages.MemberChosenMsg{Login: "bob"})
+			m = pump(t, model.(Model), cmd, func(m Model) bool { return m.nav.cur == routePerson })
+			if row := repoRow(m, "acme/api"); row == nil || row[1] != "0" {
+				t.Fatalf("repo row before the sync = %v, want no PRs opened", row)
+			}
+			model, _ = m.Update(shiftS())
+			m = model.(Model)
+
+			now := fixedNow.Unix()
+			if err := deps.Store.SavePullRequests([]db.PullRequest{{
+				ID: "PR_2", RepoID: deps.Targets[0].RepoID, Number: 2, Author: "bob", Title: "first",
+				State: "OPEN", CreatedAt: now - 3600, UpdatedAt: now,
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			cmd = m.endSync()
+			m = pump(t, m, cmd, func(m Model) bool { return m.teamStats.RowFor("bob").PRsOpened == 1 })
+
+			model, cmd = m.Update(back)
+			pump(t, model.(Model), cmd, func(m Model) bool {
+				row := repoRow(m, "acme/api")
+				return m.nav.cur == routePerson && row != nil && row[1] == "1" &&
+					strings.Contains(stripANSI(m.person.View()), "PRs 1 opened")
+			})
+		})
 	}
 }
 

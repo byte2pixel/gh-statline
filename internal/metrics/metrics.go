@@ -7,7 +7,7 @@
 // row counts are small. Bot and hidden-member exclusion happens at read time
 // only — synced data stays complete, policy stays changeable — and it is
 // defined once, in the database: the visible_members and bot_actors views
-// (migration 0002, fed by the config mirror). Every query scopes its actor
+// (migrations 0002 and 0004, fed by the config mirror). Every query scopes its actor
 // columns through the fragments in query.go and binds the shared named
 // parameters; no query spells out a bot or hidden predicate of its own.
 package metrics

@@ -8,17 +8,19 @@ import (
 // The rule for every query in this package: a query never spells out a bot
 // or hidden-member predicate, and never appends a positional argument.
 // Exclusion lives in the database as two views fed by the config mirror
-// (migration 0002): visible_members(team_id, login) is the roster minus
-// hidden members and bots, bot_actors(login) is every known login typed
-// Bot by GitHub or matching an exclude_bots glob. A query scopes an actor
-// column with visibleMember or notBot, scopes rows to the team with
-// teamRepos, honours the repo picker with repoScope, and binds namedArgs.
+// (migrations 0002 and 0004): visible_members(team_id, login) is the roster
+// minus hidden members and bots, spelled as the cache spells each account,
+// and bot_actors(login) is every known login typed Bot by GitHub or matching
+// an exclude_bots glob. A query scopes an actor column with visibleMember or
+// notBot, scopes rows to the team with teamRepos, honours the repo picker
+// with repoScope, and binds namedArgs.
 // Adding a metric means writing the SELECT and nothing about exclusion.
 //
 // Every statement receives the same four named parameters whether or not
 // it uses them all: :team, :start, :end, and :repos, the picker's repo ids
 // as one JSON array or NULL. A parameter a statement does not mention is
-// simply not bound, so argument order cannot be wrong.
+// simply not bound, so argument order cannot be wrong. The person queries
+// add :login.
 
 // teamRepos joins pull_requests p to the team's repos.
 func teamRepos() string {
@@ -35,6 +37,13 @@ func repoScope() string {
 // show: on the roster, not hidden, not a bot.
 func visibleMember(col string) string {
 	return " AND " + col + ` IN (SELECT login FROM visible_members WHERE team_id = :team)`
+}
+
+// oneMember restricts an actor column to :login, in any capitals, and only
+// while the team's views show them, so a person query answers nothing for a
+// hidden member or a bot whoever calls it.
+func oneMember(col string) string {
+	return " " + col + " = :login COLLATE NOCASE" + visibleMember(col)
 }
 
 // notBot keeps a counterparty column human: a reviewer or commenter who is

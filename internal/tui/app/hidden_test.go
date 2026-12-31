@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/byte2pixel/gh-statline/internal/db"
 	"github.com/byte2pixel/gh-statline/internal/tui/overlays"
 	"github.com/byte2pixel/gh-statline/internal/tui/pages"
 )
@@ -152,5 +153,80 @@ func TestHidingDrilledMemberReturnsToTeam(t *testing.T) {
 	model, _ = m.Update(overlays.MembersChosenMsg{Hidden: map[string]bool{"bob": true}})
 	if got := model.(Model).nav.cur; got != routeTeam {
 		t.Errorf("route = %d after hiding the drilled member, want team", got)
+	}
+}
+
+// Nor may the way back from sync status land on the page of a member hidden
+// while that view covered it.
+func TestHidingDrilledMemberFromSyncStatus(t *testing.T) {
+	m := New(testDeps(t))
+	model, cmd := m.Update(pages.MemberChosenMsg{Login: "bob"})
+	m = pump(t, model.(Model), cmd, func(m Model) bool { return m.nav.cur == routePerson })
+	model, _ = m.Update(shiftS())
+	model, _ = model.(Model).Update(overlays.MembersChosenMsg{Hidden: map[string]bool{"bob": true}})
+	model, _ = model.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if got := model.(Model).nav.cur; got != routeTeam {
+		t.Errorf("route = %d back from sync status, want team", got)
+	}
+}
+
+// Stated intent: a roster typed with other capitals behaves like an exact one.
+// The config says BOB; the cache, and so the table and the drill-down, say
+// bob.
+func TestRosterCapitalsInTheApp(t *testing.T) {
+	deps := testDeps(t)
+	deps.Team.Members[1].Login = "BOB" // shares its backing array with deps.Cfg
+	if _, _, err := deps.Store.MirrorTeam(deps.Team); err != nil {
+		t.Fatal(err)
+	}
+	m := teamWithRows(t, deps)
+
+	// A drill-down asked for under the roster's spelling.
+	model, cmd := m.Update(pages.MemberChosenMsg{Login: "BOB"})
+	m = pump(t, model.(Model), cmd, func(m Model) bool { return m.nav.cur == routePerson })
+	if v := stripANSI(m.person.View()); m.person.Login != "bob" || !strings.Contains(v, "reviews 1 ") {
+		t.Errorf("drill-down of %q should read bob with his one review:\n%s", m.person.Login, v)
+	}
+
+	model, _ = m.Update(keyMembers)
+	m = model.(Model)
+	if v := stripANSI(m.View().Content); !strings.Contains(v, "▸ [x] BOB") {
+		t.Errorf("picker should open on the drilled member:\n%s", v)
+	}
+
+	model, _ = m.Update(overlays.MembersChosenMsg{Hidden: map[string]bool{"alice": false, "BOB": true}})
+	if got := model.(Model).nav.cur; got != routeTeam {
+		t.Errorf("route = %d after hiding the drilled member, want team", got)
+	}
+}
+
+// Bug: a drill-down opened before a sync teaches the cache the account kept
+// its old headline, because its own reload lands before the table's and the
+// headline is copied from the table.
+func TestDrilldownHeadlineFollowsTheTable(t *testing.T) {
+	deps := testDeps(t)
+	deps.Team.Members[1].Login = "CAROL" // no activity cached yet
+	if _, _, err := deps.Store.MirrorTeam(deps.Team); err != nil {
+		t.Fatal(err)
+	}
+	m := teamWithRows(t, deps)
+	model, cmd := m.Update(pages.MemberChosenMsg{Login: "CAROL"})
+	m = pump(t, model.(Model), cmd, func(m Model) bool { return m.nav.cur == routePerson })
+
+	now := fixedNow.Unix()
+	if err := deps.Store.SavePullRequests([]db.PullRequest{{
+		ID: "PR_2", RepoID: deps.Targets[0].RepoID, Number: 2, Author: "carol", Title: "first",
+		State: "OPEN", CreatedAt: now - 3600, UpdatedAt: now,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	person, table := m.loadPerson(m.person.Login)(), m.loadData()()
+	model, _ = m.Update(person)
+	model, _ = model.(Model).Update(table)
+	m = model.(Model)
+
+	v := stripANSI(m.person.View())
+	if m.person.Login != "carol" || !strings.Contains(v, "PRs 1 opened") || !strings.Contains(v, "acme/api") {
+		t.Errorf("drill-down of %q should show carol's one PR in its headline and repo rows:\n%s", m.person.Login, v)
 	}
 }
