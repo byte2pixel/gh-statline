@@ -285,9 +285,10 @@ type prWalk struct {
 }
 
 // syncRepo walks one repo newest-updated-first until it reaches data it has
-// already processed (watermark − overlap) or the backfill horizon, verifies
-// that the PR list didn't mutate mid-walk before committing, and then caches
-// the open PRs the walk did not reach (see syncOpen).
+// already processed (watermark − overlap), or the backfill horizon when the
+// cache does not reach back that far yet, verifies that the PR list didn't
+// mutate mid-walk before committing, and then caches the open PRs the walk
+// did not reach (see syncOpen).
 func (e *Engine) syncRepo(ctx context.Context, t Target, lim *limiter, events chan<- Event) (int, error) {
 	state, err := e.Store.GetSyncState(t.RepoID)
 	if err != nil {
@@ -297,14 +298,20 @@ func (e *Engine) syncRepo(ctx context.Context, t Target, lim *limiter, events ch
 	now := e.now().UTC()
 	horizon := now.AddDate(0, 0, -e.Opts.BackfillDays).Unix()
 
+	// Coverage is one unbroken stretch from backfill_until to now, so a walk
+	// that keeps the old floor has to come down to where the last one
+	// started, even when that was longer ago than the horizon: stopping at
+	// the horizon would leave a hole no later walk goes back for.
 	stopAt := horizon
-	if state.WatermarkUpdated != nil {
-		needDeeper := state.BackfillUntil != nil && horizon < *state.BackfillUntil
-		if !needDeeper {
-			if wm := *state.WatermarkUpdated - int64(e.Opts.Overlap.Seconds()); wm > stopAt {
-				stopAt = wm
-			}
-		}
+	needDeeper := state.BackfillUntil != nil && horizon < *state.BackfillUntil
+	switch {
+	case needDeeper:
+	case state.WatermarkUpdated != nil:
+		stopAt = *state.WatermarkUpdated - int64(e.Opts.Overlap.Seconds())
+	case state.BackfillUntil != nil:
+		// The repo had no PRs at its last sync, so there is no watermark,
+		// and whatever it has now came after the floor.
+		stopAt = *state.BackfillUntil
 	}
 
 	var (

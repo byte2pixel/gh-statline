@@ -221,7 +221,8 @@ from the file, so a config written by an older version keeps its old list.
 Add new globs by hand.
 
 `sync` tunes the GitHub walk: `backfill_days` is how far back a fresh cache
-reaches (open PRs are fetched at any age), `page_size` is PRs per request
+reaches (open PRs are fetched at any age; a repo synced before picks up from
+its last sync, even one longer ago than that), `page_size` is PRs per request
 (1–100), and `concurrency` is how many repos sync in parallel, capped at 10.
 GitHub's secondary rate limits trigger on concurrent requests from one token,
 so more workers than that earn a block, not a faster sync.

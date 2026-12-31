@@ -113,10 +113,13 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   `export` and `doctor` read `clock` (`cmd/seams.go`). New time-dependent
   code does the same, and its tests pin `fixedNow`.
 - **Sync walks by `updatedAt` descending** with a per-repo watermark minus a
-  1h overlap, and stops at watermark-or-backfill-horizon. A multi-page walk
-  is verified against a post-walk probe of the list head and re-walked if the
-  list moved underneath it (`maxWalkAttempts`; the last attempt commits
-  anyway). So merged and closed PRs untouched since before the horizon are
+  1h overlap. It stops at the watermark, however old that is, once
+  `backfill_until` reaches the backfill horizon, and at the horizon until
+  then: stopping short of an older watermark would leave a hole inside the
+  coverage the cache claims. A multi-page walk is verified against a
+  post-walk probe of the list head and re-walked if the list moved
+  underneath it (`maxWalkAttempts`; the last attempt commits anyway). So
+  merged and closed PRs untouched since before `backfill_until` are
   invisible.
 - **Open PRs are cached at any age.** After the walk commits, `syncOpen`
   lists every open PR and fetches by id those the cache does not hold as
