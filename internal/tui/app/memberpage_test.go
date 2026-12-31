@@ -32,6 +32,23 @@ func land(m Model, loads ...tea.Cmd) Model {
 	return m
 }
 
+// threeWindowDeps extends testDeps so that a window of 7, 30 or 90 days holds
+// 1, 2 or 3 PRs, all opened by alice: 1, 20 and 60 days ago.
+func threeWindowDeps(t *testing.T) Deps {
+	t.Helper()
+	deps := testDeps(t)
+	prs := []db.PullRequest{{ID: "PR_2", Number: 2}, {ID: "PR_3", Number: 3}}
+	for i, daysAgo := range []int{20, 60} {
+		at := fixedNow.AddDate(0, 0, -daysAgo).Unix()
+		prs[i].RepoID, prs[i].Author, prs[i].State = deps.Targets[0].RepoID, "alice", "OPEN"
+		prs[i].CreatedAt, prs[i].UpdatedAt = at, at
+	}
+	if err := deps.Store.SavePullRequests(prs); err != nil {
+		t.Fatal(err)
+	}
+	return deps
+}
+
 // choose asks for a member's page and returns its load, still running.
 func choose(m Model, login string) (Model, tea.Cmd) {
 	model, load := m.Update(pages.MemberChosenMsg{Login: login})
@@ -109,9 +126,8 @@ func TestMemberPageShowsTheMemberChosenLast(t *testing.T) {
 // page was still running.
 func TestMemberPageShowsTheWindowOnScreen(t *testing.T) {
 	window := tea.KeyPressMsg{Code: 'w', Text: "w"}
-	// alice opened PRs 1, 20 and 60 days ago and reviewed nothing, so a window
-	// of 7, 30 or 90 days holds 1, 2 or 3 PRs, each a bar of its own on the
-	// activity line.
+	// alice reviewed nothing, so each PR of hers in the window is a bar of its
+	// own on the activity line.
 	for _, tc := range []struct {
 		name    string
 		open    bool  // the page is open before the presses
@@ -125,17 +141,7 @@ func TestMemberPageShowsTheWindowOnScreen(t *testing.T) {
 		{"open, two window changes, older load last", true, 2, []int{1, 0}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			deps := testDeps(t)
-			prs := []db.PullRequest{{ID: "PR_2", Number: 2}, {ID: "PR_3", Number: 3}}
-			for i, daysAgo := range []int{20, 60} {
-				at := fixedNow.AddDate(0, 0, -daysAgo).Unix()
-				prs[i].RepoID, prs[i].Author, prs[i].State = deps.Targets[0].RepoID, "alice", "OPEN"
-				prs[i].CreatedAt, prs[i].UpdatedAt = at, at
-			}
-			if err := deps.Store.SavePullRequests(prs); err != nil {
-				t.Fatal(err)
-			}
-			m, load := choose(teamWithRows(t, deps), "alice")
+			m, load := choose(teamWithRows(t, threeWindowDeps(t)), "alice")
 			loads := []tea.Cmd{load}
 			if tc.open {
 				m, loads = land(m, load), nil
