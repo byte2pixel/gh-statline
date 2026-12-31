@@ -9,10 +9,9 @@ import (
 	"github.com/byte2pixel/gh-statline/internal/db"
 )
 
-// Every metric query binds the same named set: the argument order that
-// weak point 4 warned about no longer exists. The repo filter travels as
-// one JSON array, NULL when the filter is off, so a query has exactly one
-// :repos to consult however many ids the picker chose.
+// Queries bind this named set, so argument order cannot be wrong. The repo
+// filter travels as one JSON array, NULL when the filter is off, so a query
+// has exactly one :repos to consult however many ids the picker chose.
 func TestNamedArgsEncodeTheRepoFilterAsJSON(t *testing.T) {
 	w := Window{Start: 10, End: 20}
 	got := namedArgs(Filter{TeamID: 7, RepoIDs: []int64{3, 1}}, w)

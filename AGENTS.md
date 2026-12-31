@@ -6,46 +6,74 @@ filled by an incremental GraphQL sync, `internal/metrics` computes the
 numbers, and Bubble Tea renders them. **The numbers are the product** —
 correctness of metric definitions matters more than anything else here.
 
-## Build, test, lint
+## Before you push
+
+Run these from the repository root. The first line makes your local
+toolchain the one CI uses, the `go` line of `go.mod` (PowerShell:
+`$env:GOTOOLCHAIN = "go$(go list -m -f '{{.GoVersion}}')"`). Without it a
+newer local Go can make `golangci-lint` panic ("file requires newer Go
+version"), and `govulncheck` reports on a different standard library.
 
 ```sh
+export GOTOOLCHAIN="go$(go list -m -f '{{.GoVersion}}')"
 go build ./...        # pure Go, no CGO, works on Windows/macOS/Linux
-go test ./...         # full suite, no network, no real config touched
-go test -race ./...   # CI runs this on Linux (needs cgo; may not run on Windows)
-go test ./... -coverpkg=./... -coverprofile=coverage.txt   # what CI uploads to
-                      # Codecov; -coverpkg is the honest number, since the
-                      # app tests drive most of the TUI pages
-golangci-lint run     # CI parity (v2.16.0, pinned in ci.yml); errcheck
-                      # included — bare `go vet` is NOT enough
-go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...   # CI runs this too
-gofmt -l .            # must be clean before pushing
+go test ./...         # full suite; no network or credentials
+golangci-lint run     # v2.16.0, pinned in ci.yml; bare `go vet` is not enough
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+gofmt -l .            # must print nothing; the lint check covers it too
+go test -race ./...   # needs cgo; may not run on Windows, CI runs it
 ```
 
-- Go 1.27. CI matrix: Linux/macOS/Windows build+test, Linux `-race`, golangci-lint.
-  The Linux test leg uploads coverage to Codecov; its statuses are
-  informational (`codecov.yml`) and never block a merge.
-- Tests use `db.Open(":memory:")` and fake `gh.Doer` implementations. Nothing
-  needs credentials or the network. If your test touches config persistence,
-  set `t.Setenv("STATLINE_CONFIG", ...)` to a temp path (see
-  `internal/tui/app/app_test.go: testDeps`) so you never clobber the
-  developer's real `config.yml`.
-- `STATLINE_CONFIG` and `STATLINE_DB` env vars redirect the config file and
-  cache DB, as do `--config`/`--db` on every command (the flag wins) — use
-  either for any manual experiment.
+CI runs these checks on every pull request. Branch protection requires the
+first two rows; fix a failure in any of the others all the same.
 
-## Manual/visual verification without a terminal session
+| Check | What it runs |
+|---|---|
+| `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | `go build` and `go test`; the Linux leg also measures coverage with `-coverpkg=./...` (the honest number, since the app tests drive most of the TUI pages) and uploads it to Codecov |
+| `lint` | `golangci-lint run`, with errcheck and the gofmt and goimports formatters (`.golangci.yml`) |
+| `race` | `go test -race ./...` on Linux |
+| `vuln` | `govulncheck`, which reports only vulnerabilities this code reaches |
+| SonarCloud Code Analysis | static analysis configured in SonarCloud, not in this repository |
 
-The TUI can be rendered headlessly against seeded data:
+Codecov statuses are informational (`codecov.yml`) and never block a merge.
+
+**A `vuln` failure in the standard library** tracks the toolchain, not this
+code: raise the `go` line in `go.mod` to the patch release that carries the
+fix (CI and the release build both install exactly that version). For a
+module, `go get <module>@<fixed version>` and `go mod tidy`. Moving `go.mod`
+to a new Go minor also needs a `golangci-lint` built with that Go: bump the
+pin in `ci.yml`, here and in `CONTRIBUTING.md` together.
+
+## Trying it without a terminal or a GitHub account
+
+Always point the config and cache at scratch files first, with absolute
+paths (`go test` runs inside the package directory). Otherwise you read and
+write the developer's real ones.
 
 ```sh
-go run . seed                       # deterministic 38-member "demo" team, 120d history
-STATLINE_DUMP=1 go test ./internal/tui/app -run TestDumpView -v
-# STATLINE_DUMP_VIEW=charts|trends, STATLINE_DUMP_PRE/_POST send keystrokes, e.g. PRE="w,w"
-# STATLINE_DUMP_NOW=2026-09-06T00:00:00Z pins the clock so before/after dumps diff cleanly
+S=$(mktemp -d)
+export STATLINE_CONFIG="$S/config.yml" STATLINE_DB="$S/cache.db"
+go run . seed    # deterministic 38-member "demo" team, 120d of history ending now
+STATLINE_DUMP=1 go test -count=1 ./internal/tui/app -run TestDumpView -v
+GH_HOST=github.com GH_TOKEN=demo-no-sync go run .   # the TUI itself; needs a real terminal
 ```
 
-Point `STATLINE_CONFIG`/`STATLINE_DB` at scratch paths first so seed data
-stays out of real config. The README demo GIF is scripted in `vhs/demo.tape`.
+- The TUI builds its GitHub client before anything else, so it needs a token
+  even though the demo team is `no_sync` and nothing is sent. The
+  placeholder above is enough, and keeps your real sign-in out of it. The
+  dump harness, `export` and `doctor` need none.
+- `STATLINE_DUMP_VIEW` picks what the dump renders: `team` (default),
+  `charts`, `charts-full:N` (the Nth chart card fullscreen, counted from 0),
+  `trends`, `person`, `syncstatus`, `range`.
+- `STATLINE_DUMP_PRE` and `_POST` send single-character keys before and
+  after switching view, comma-separated, e.g. `PRE="w,w"`.
+- `STATLINE_DUMP_NOW` (RFC 3339) pins the clock. For before/after dumps,
+  seed once and reuse one instant at or after the seeding. Keys that change
+  the window or sort are saved to the config and carry into every later
+  command, so after a dump that sends them, restore a copy of the seeded
+  `config.yml` before the next dump or export.
+- `--config` and `--db` do the same as the two variables on every command,
+  and win over them. The README demo GIF is scripted in `vhs/demo.tape`.
 
 ## Architecture map
 
@@ -55,204 +83,269 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
 | Package | Role | Notes |
 |---|---|---|
 | `internal/cmd` | Cobra commands: root TUI, `init`, `sync`, `doctor`, `export`, `seed` (hidden), `version` | `setup.go: bootstrap()` is the shared startup path; `seams.go` holds the `runProgram`/`newClient` swap points tests rely on |
-| `internal/config` | YAML config: teams, members, repos, bot globs, UI prefs | File is source of truth; wizard writes it; in-app changes rewrite it (comments don't survive) |
-| `internal/gh` | Auth, GraphQL client, query documents | `Doer` interface is the ONE seam to GitHub; tests fake it with JSON fixtures. `runner` (`auth.go`) is the seam for the `gh auth token` subprocess |
+| `internal/config` | YAML config: teams, members, repos, bot globs, UI prefs | Wizard writes it; in-app changes rewrite it (comments don't survive) |
+| `internal/gh` | Auth, GraphQL client, query documents | `Doer` interface is the one seam to GitHub; tests fake it with JSON fixtures. `runner` (`auth.go`) is the seam for the `gh auth token` subprocess |
 | `internal/db` | SQLite cache: schema, migrations, writes | Cache is disposable; deleting it costs a re-sync. Pool capped at 1 conn — drain/close `sql.Rows` before the next query |
 | `internal/syncer` | Incremental PR walk, rate limiting, retry | TUI-agnostic; progress via typed `Event` channel |
 | `internal/metrics` | **Single source of truth for every number** | SQL for counts, Go for medians; golden tests pin exact values |
+| `internal/doctor` | Per-repo sync health from `sync_state` | New surfaces showing sync health go through `doctor.Report` |
 | `internal/seed` | Deterministic fake data generator | `no_sync: true` teams are never fetched |
 | `internal/export` | Markdown / CSV / JSON export | One `Doc` per view (`views.go`) renders to all three; column keys are a public contract |
-| `internal/tui/*` | Bubble Tea v2 app: pages, overlays, wizard, components, theme, keys | `app.go` routes; `Deps` carries every outside-world seam (Doer, clock, clipboard, browser); pages are mostly pure render from precomputed data; `components` holds the chart primitives and the checklist shared by the wizard's two review steps and both in-app pickers |
+| `internal/tui/*` | Bubble Tea v2 app: pages, overlays, wizard, components, theme, keys | `app.go` routes; `Deps` carries every outside-world seam (Doer, clock, clipboard, browser); pages are mostly pure render from precomputed data; `components` holds the chart primitives and the checklist shared by the wizard's review steps and the in-app pickers |
 
-### Key invariants (do not break silently)
+## Invariants (do not break silently)
+
+### Data and time
 
 - **All times are unix epoch seconds UTC** in the DB and in `metrics.Window`
-  (half-open `[Start, End)`).
-- **Bot and hidden-member exclusion is read-time policy, not sync-time**:
-  synced data stays complete. It is defined once, in the database
-  (`internal/db/migrations/0002_exclusion_views.sql`): `bot_actors` is
-  every known login GitHub typed as a Bot (`users.is_bot`) or matching an
-  `exclude_bots` glob, and `visible_members(team_id, login)` is the roster
-  minus hidden members and `bot_actors`. The globs reach the DB through
-  `Store.MirrorBotGlobs` (called right after `MirrorTeam` by `bootstrap`
-  and `seed`, delete-and-reinsert like the rosters); `config.SQLGlobs`
-  translates them and `config/sqlglob_test.go` pins the translation
-  against `config.BotMatcher`, which is now the reference semantics only.
-  `metrics/query.go` is the only way a query reaches the views:
-  `visibleMember(col)` for an actor the team shows, `notBot(col)` for a
-  counterparty who need not be a member but must be human (who reviewed
-  you, who commented on you — see `fillCommentsReceived`, `firstReviews`).
-- **Self-activity never counts**: reviews or comments on your own PR are
-  excluded everywhere (`author_login != p.author_login`).
-- **The repo filter is read-time scope, like bots**: `Filter.RepoIDs`
-  narrows every number through `repoScope()`, which reads the ids as one
-  JSON array (`:repos`, NULL when the filter is off) via `json_each`; nil
-  and empty both mean all team repos. It is session state
-  (`app.Model.repoIDs`, set by the `R` picker), never config, and clears
-  on a team switch because the ids are cache-local. Every query over
-  `pull_requests` includes `repoScope()`; `metrics/repofilter_test.go`
-  pins every entry point's filtered path.
-- **Every metric query binds the same named parameters**: `namedArgs(f, w)`
-  yields `:team`, `:start`, `:end`, `:repos`, and a statement simply omits
-  the ones it does not need (the driver binds by name). There is no
-  positional `?` in `internal/metrics`, so argument order cannot be wrong.
-- **Hidden members** (`hidden: true`) and bot members are excluded as
-  *actors* everywhere, but their data stays in the cache. One enforcement
-  path: the `visible_members` view, through `visibleMember(col)` on the
-  actor column of every query, whether it feeds a per-member map or a
-  team-level aggregate. Activity *towards* a visible member still counts —
-  a hidden teammate's comment on your PR is still a comment you received
-  (`exclusion_test.go: TestHiddenMembersStillCountTowardsVisibleOnes`).
-- **Medians are lower-middle** (`median()` in metrics.go) so the result is an
-  actually-observed value. `0`/`-1` are the "no data" sentinels
-  (CycleTimeP50/TTFRP50 zero, SizeP50 -1).
-- **Sync walks by `updatedAt` DESC** with a per-repo watermark minus 1h
-  overlap; the walk stops at watermark-or-backfill-horizon. A multi-page
-  walk is verified against a post-walk probe of the list head and re-walked
-  if the list mutated underneath it (`maxWalkAttempts`). Consequence: PRs
-  untouched since before the backfill horizon are invisible. `CoverageFloor`
-  gates the tile deltas and trends length so we never show numbers the cache
-  can't back; `backfill_until` records the depth a walk actually reached,
-  not the configured horizon. Preserve that honesty when adding views.
-- **`SavePullRequests` is delete-and-replace** for a PR's reviews/comments —
-  idempotent re-syncs, handles dismissals/deletions without diffing. Sync
-  bookkeeping (`sync_state`) commits only after a verified walk (after
-  `maxWalkAttempts` dirty retries, the final attempt commits anyway).
-- **Config file is source of truth for teams**; `db.MirrorTeam` re-mirrors it
-  into `teams`/`team_members`/`team_repos` on every startup. Never treat the
-  DB team tables as authoritative.
-- **DB schema changes** go in a new `internal/db/migrations/NNNN_*.sql` file
-  (applied by `PRAGMA user_version` ordering). Never edit `0001_init.sql`.
+  (half-open `[Start, End)`). `PunchCard` buckets by **local time**.
+- **The config file is the source of truth for teams.**
+  `(*db.Store).MirrorTeam` copies one team into
+  `teams`/`team_members`/`team_repos`: the selected team at startup, and
+  again on a team switch or a member change. Never treat those tables as
+  authoritative, or as holding every configured team.
+- **Schema changes are new migrations** (`internal/db/migrations/NNNN_*.sql`,
+  applied in order by `PRAGMA user_version`). Every migration that has
+  shipped is frozen: a cache that ran it never runs it again.
+- **The clock is injected.** `metrics` takes `now` or a `Window` and never
+  reads it; `syncer.Engine` and `db.Store` carry their own clock (the engine
+  its sleep too); the app reads `Deps.Now`. New time-dependent code does the
+  same, and its tests pin `fixedNow`.
+- **Sync walks by `updatedAt` descending** with a per-repo watermark minus a
+  1h overlap, and stops at watermark-or-backfill-horizon. A multi-page walk
+  is verified against a post-walk probe of the list head and re-walked if the
+  list moved underneath it (`maxWalkAttempts`; the last attempt commits
+  anyway). So PRs untouched since before the horizon are invisible.
+- **Coverage honesty.** `CoverageFloor` gates the tile deltas and trends
+  length so we never show numbers the cache can't back; `backfill_until`
+  records the depth a walk actually reached, not the configured horizon.
+  Preserve that when adding views.
+- **`SavePullRequests` is delete-and-replace** for a PR's reviews and
+  comments: re-syncs are idempotent and dismissals and deletions need no
+  diffing.
 
-### Metric definition gotchas (read before touching metrics)
+### Who counts (one rule, in the database)
 
-- **Review-thread replies are comments, not reviews** (#105). GitHub
-  delivers a reply inside a thread as an implicit `COMMENTED` review holding
-  that one comment; `comment_count` already counts it as a comment. The
-  walk cannot tell it from a review, so `syncer.classify` runs after every
-  walk and fetches two facts by review id (`gh.FetchReviewFacts`, 100 per
-  request) for each candidate, a `COMMENTED` review with exactly one
-  comment: `has_body` and `first_reply`, kept in `review_facts` beside
-  `reviews` (migration 0003) so delete-and-replace re-syncs leave them
-  alone. The definition is the `thread_replies` view, nowhere else: no
-  body, one comment, replying to an existing thread. A query that counts
-  reviews adds `notThreadReply("r.id")`; one that also sums comments keeps
-  every row and puts `isReview("r.id")` in its `CASE`. A review without
-  facts counts as a review, never a guess; `doctor.Report.Unclassified`
-  says how many. `metrics/threadreply_test.go` pins every entry point.
-- `DISMISSED` counts as a review given, in its own `Row.Dismissed` bucket.
-  GitHub rewrites the state (usually a push invalidating an approval) but
-  the review happened, and every count outside `fillReviewCounts` is a bare
-  `COUNT(*)` that always included it. `ReviewsGiven` is the sum of all four
-  state buckets.
-- TTFR = first non-bot, non-author review on PRs *created* in the window;
-  the review itself may fall outside the window.
-- Cycle time is attributed to the merge week/window; size to the created
-  window; TTFR to the created window. Trends (`trends.go`) use fixed 7-day
-  buckets ending "now", independent of the UI window. For new event-dated
-  metrics (e.g. closes), attribute to the event's own timestamp window by
-  analogy — and say so in the PR, since it is a definition choice.
-- **`fillPRCounts` prefilter trap**: the PR queries prefilter with
-  `WHERE (p.created_at >= ? OR p.merged_at >= ?)` before the per-column
-  CASE counts. A new count keyed on another timestamp (e.g. `closed_at`)
-  must also extend that OR clause, or rows created before the window are
-  silently missed. Compiles fine, returns wrong numbers.
-- `PunchCard` uses **local time**; everything else is UTC.
-- Draft PRs count in every metric except `OpenAging` (which filters
-  `is_draft = 0`). Closed-unmerged PRs count toward "opened" and size but
-  produce no cycle sample.
+- **Exclusion is read-time policy**: synced data stays complete. The views
+  in `db/migrations/0002_exclusion_views.sql` define it: `bot_actors` (typed
+  Bot by GitHub, or matching an `exclude_bots` glob) and
+  `visible_members(team_id, login)` (the roster minus hidden members and
+  bots). `Store.MirrorBotGlobs` feeds the globs in; `config.SQLGlobs`
+  translates them, pinned against `config.BotMatcher` by
+  `config/sqlglob_test.go`.
+- **Hidden members and bots are excluded as actors** from every number.
+  Activity *towards* a visible member still counts: a hidden teammate's
+  comment on your PR, first review of it or approval of it.
+- **Self-activity never counts**: reviews and comments on your own PR
+  (`author_login != p.author_login`).
+- **The repo filter is read-time scope too.** `Filter.RepoIDs` is session
+  state (the `R` picker), never config, and clears on a team switch; nil and
+  empty both mean every team repo.
+
+### Writing a metric query
+
+- Build it from the fragments in `metrics/query.go`; never write a bot or
+  hidden predicate by hand. `visibleMember(col)` scopes the actor column,
+  `notBot(col)` a counterparty who need only be human, `teamRepos()` and
+  `repoScope()` scope the rows. Every query over `pull_requests` has
+  `repoScope()`.
+- Bind `namedArgs(f, w)` (`:team`, `:start`, `:end`, `:repos`); a statement
+  omits what it does not need. New queries use no positional `?`
+  (`CoverageFloor` still binds one; don't copy it).
+- The person queries (`PersonRepos`, `PersonActivity`) add `:login` and do
+  **not** apply `visibleMember`: they trust the caller to pass a login that
+  `TeamStats` returned. A new caller must do the same.
+- **Prefilter trap**: a query that counts by several timestamps first
+  narrows rows with `WHERE (p.created_at >= :start OR ...)`. A count keyed on
+  another timestamp must extend that clause, or rows created before the
+  window are silently missed. It compiles and returns wrong numbers.
+  `fillPRCounts` covers `created_at`, `merged_at` and `closed_at`;
+  `fillMedians`, `Throughput`, `TrendSeries` and `PersonRepos` cover only the
+  first two.
+
+## Metric definitions (read before touching metrics)
+
+README "Metric definitions" is the user-facing statement; keep the two
+agreeing.
+
+- **Review-thread replies are comments, not reviews.** GitHub delivers a
+  reply inside a thread as an implicit `COMMENTED` review holding that one
+  comment, which `comment_count` already counts. The walk cannot tell it from
+  a review, so `syncer.classify` fetches `has_body` and `first_reply` by
+  review id afterwards (`gh.FetchReviewFacts`, 100 per request) into
+  `review_facts`, which survives re-syncs. The `thread_replies` view is the
+  only definition. A query that counts reviews adds `notThreadReply("r.id")`;
+  one that also sums comments keeps every row and puts `isReview("r.id")` in
+  its `CASE`. A review without facts counts as a review, never a guess
+  (`doctor.Report.Unclassified` says how many).
+- `DISMISSED` counts as a review given, in its own `Row.Dismissed` bucket:
+  GitHub rewrote the state, but the review happened. `ReviewsGiven` is the
+  sum of the four states.
+- **Attribution**: opened and size go to the created window; merged, cycle
+  time and approval-to-merge to the merge window; TTFR to the PR's created
+  window (the review may fall outside it). A new event-dated metric goes to
+  the event's own timestamp; that is a definition choice, so say so in the PR.
+- **TTFR**: the first non-bot, non-author review.
+- **Approval to merge** (`ApprMergeP50`): `merged_at` minus the last
+  `APPROVED` review at or before the merge, by someone other than the author
+  who is not a bot (hidden and non-roster approvers count). A dismissed
+  approval no longer reads `APPROVED`. A merge with no such approval is no
+  sample.
+- **Closed unmerged** (`PRsClosed`): `closed_at` set and `merged_at` empty,
+  in the window holding `closed_at`. The rate shown beside it is closed over
+  closed plus merged (`abandonRate` in `tui/pages`).
+- Draft PRs count everywhere except `OpenAging`. Closed-unmerged PRs count
+  toward opened and size but give no cycle sample.
+- **Medians are lower-middle** (`median()`), so the result is an observed
+  value. No data is `0` for `CycleTimeP50`, `TTFRP50` and `ApprMergeP50`, and
+  `-1` for `SizeP50`.
+- **Trends** use fixed 7-day buckets ending now, independent of the UI
+  window. `Movers` flags `prior == 0` as `IsNew` (no percentage, ranked first
+  by volume); its volume floors (`moverFloor`) are load-bearing for the UI.
 
 ## Change process
 
-- **Any metric change or new metric needs golden tests** in
-  `internal/metrics` (see `metrics_test.go: fixture()` — a hand-computed
-  scenario with exact expected values, comments explaining each number).
-  If a change alters a definition, say so explicitly in the PR description
-  and update README "Metric definitions".
-- **Never write a bot or hidden predicate by hand** in `internal/metrics`,
-  and never append a positional argument: a new query is static text built
-  from the fragments in `query.go` (`teamRepos`, `repoScope`,
-  `visibleMember`, `notBot`) and binds `namedArgs`. Two suites catch a
-  miss: `metrics/exclusion_test.go` snapshots every entry point with the
-  excluded actors busy, and `seed/golden_test.go` pins the seeded team's
-  exports byte for byte (`go test ./internal/seed -run Golden -update`
-  only for a deliberate definition change, named in the PR).
-- User-visible changes get a `CHANGELOG.md` line under `## Unreleased`.
-- Keep PRs focused; commits are squash-merged so PR title/description matter.
-- Export (`internal/export`) and README key tables must stay in sync with
-  UI changes. A view's columns are declared once in `export/views.go` and
-  render to Markdown, CSV and JSON from there, so adding a metric means
-  adding a `Column` (with its machine key) and a `Cell`, not editing three
-  renderers. Golden tests pin the Markdown byte for byte. A column key
-  rename breaks somebody's script, so it is never a side effect of
-  rewording a heading. A team column also carries a one-line `Doc` (#121):
-  the status bar shows the sort column's when the sort changes, so a new
-  team column needs one (under `maxDocWidth`, pinned by a test) and the
-  page's `colDef.export` must name the export key it belongs to.
-- New GraphQL fields: extend the query documents in `gh/queries.go`, the
-  node structs, `syncer.convertPR`, the DB schema (new migration), and the
-  store — in that order — and add a fake-`Doer` test in `syncer`.
+- **A metric change or new metric needs golden tests** in `internal/metrics`
+  (see `metrics_test.go: fixture()`: hand-computed, exact values, a comment
+  explaining each number). If it changes a definition, say so in the PR
+  description and update README "Metric definitions".
+- `metrics/exclusion_test.go` and `seed/golden_test.go` catch exclusion and
+  drift mistakes. Run `go test ./internal/seed -run Golden -update` only for
+  a deliberate change to the numbers, and name it in the PR.
+- User-visible changes get a `CHANGELOG.md` line under `## Unreleased` (add
+  the heading if the last release took it).
+- Keep PRs focused; commits are squash-merged, so title and description
+  matter.
+- Keep export (`internal/export`) and the README key table in step with UI
+  changes.
+- **Keep this file true**: if your change makes a sentence here wrong, fix it
+  in the same PR.
+
+## Recipes
+
+### A new team metric
+
+1. `metrics/metrics.go`: a `Row` field that documents its sentinel; a query
+   in a `fill*` step of `TeamStats` (prefilter trap above); for a median, the
+   team value in `TeamMedians`.
+2. `metrics/load.go`: the previous-window value in `TileTrend` and
+   `LoadDashboard`.
+3. `metrics/metrics_test.go` golden values; `metrics/repofilter_test.go` the
+   filtered path; `metrics/exclusion_test.go` noise from excluded actors (and
+   `takeSnapshot` for a new entry point). Anything that reads reviews also
+   gets a case in `metrics/threadreply_test.go`.
+4. `export/views.go`: a `Column` appended to `teamColumns` (so CSV positions
+   hold) with a machine key and a one-line `Doc` of at most `maxDocWidth`, its
+   `Cell` in `teamCells`, and the sentence in `PersonDoc`. A key rename breaks
+   somebody's script. Update `export/golden_test.go`,
+   `export/machine_test.go` and `export/markdown_test.go`.
+5. `tui/pages/teamstats.go`: a `colDef` whose `export` names that key (check
+   the width comment above the columns); `teamstats_test.go` and
+   `sortdoc_test.go`.
+6. `tui/pages/charts.go` for the stat tile, `deltas.go` for its delta colour
+   (`deltaBurden` when more is bad), `person.go` for the drill-down;
+   `charts_test.go` and `person_test.go`.
+7. `metrics/trends.go`, `trends_test.go`, `tui/pages/trends.go`,
+   `trendcards.go` and `trendWeekColumns` in `export/views.go` if it belongs
+   in Trends; if not, say in the PR that Trends leaves it out.
+8. `go test ./internal/seed -run Golden -update`, and check that existing
+   columns under `seed/testdata` are unchanged. Teach `seed/seed.go` any data
+   the metric needs.
+9. `README.md` (features and "Metric definitions"), `CHANGELOG.md`, and this
+   file.
+
+### A chart card
+
+1. New data: a query in `metrics/charts.go` or `series.go`, a field on
+   `metrics.Dashboard` filled in `LoadDashboard`, golden and repo-filter
+   tests, and noise in `exclusion_test.go`; a card that reads reviews also
+   gets a case in `threadreply_test.go`.
+2. `tui/pages/cards.go`: a type implementing `card[renderCtx]` (`key`,
+   `title`, `headline`, `body`, `export`), with an empty state.
+3. `tui/pages/charts.go`: add it to `newCardGrid` and its layout. The grid is
+   3×3 and sized for three rows (`minGridH`, `gridGeometry`), so a tenth card
+   is a layout change; `dump_test.go` also assumes three across.
+4. Add its key to `TestEveryCardExportIsRectangular` in
+   `tui/pages/cardexport_test.go`, pin its table there, and add it to
+   `renderCharts` in `seed/golden_test.go`.
+5. `README.md`, `CHANGELOG.md`. Removing a card is the same list backwards.
+
+### A page
+
+1. `tui/app/app.go`: a `route` constant before `numRoutes`, a `Model` field,
+   construction in `New`, and an entry in the `pages` array (every route
+   needs one).
+2. `tui/pages`: a type implementing `app.Page` (`tui/app/page.go`).
+3. A tab: a `tabDef` in `newRouter` (`router.go`) and its key in `keys.go`,
+   including `FullHelp`. Not a tab: `router.enter`/`back`, and `litTab` if it
+   is a drill-down.
+4. Data: a message type, a `loadSrc` before `numLoadSrcs`, and a loader that
+   scopes through `m.filter()`. Call it from everything that changes its
+   inputs: `Init`, `endSync`, `activateTeam`, `setHidden`, and the window and
+   repo-filter handlers (`reloadAll` reloads only the dashboard and person).
+5. `setNoSync` if its empty state mentions sync; a `STATLINE_DUMP_VIEW` case
+   in `dump_test.go`; `README.md` keys and features; `CHANGELOG.md`.
+
+### A GitHub (GraphQL) field
+
+1. `gh/queries.go`: the walk query **and** the overflow query for the same
+   object (`prReviewsQuery`, `prCommentsQuery`), plus the node struct. Nested
+   connections raise the rate-limit cost of every page.
+2. `syncer.convertPR`, a new migration, then the `db` struct and both the
+   insert and `ON CONFLICT` lists in `SavePullRequests`.
+3. A fake-`Doer` test in `syncer`, and `seed/seed.go` if a view needs it.
+4. Cached rows stay empty until GitHub updates the PR or the cache is
+   rebuilt: decide what empty means to the reader and say so.
+
+### A migration
+
+1. Add `internal/db/migrations/NNNN_description.sql` with the next number. It
+   runs once, in a transaction.
+2. To change a view, `DROP VIEW` and `CREATE VIEW` in the new file.
+3. Test the behaviour with `db.Open(":memory:")`. An older build refuses a
+   cache with a newer schema, so say in the PR that downgrading means
+   deleting the cache.
 
 ## Testing patterns to copy
 
-- `internal/metrics/metrics_test.go` — golden-value fixture: build PRs via
-  `store.SavePullRequests`, assert exact Row values. Offsets hang off the
-  pinned `fixedNow`, never the wall clock.
-- `internal/syncer/engine_test.go` — `pagedDoer` fake serving canned JSON
-  pages keyed on query document + cursor; asserts watermark/backfill state.
-- `internal/tui/app/app_test.go` — `teatest` harness with `emptyPageDoer`;
-  drives the real Bubble Tea program and greps rendered output. `testDeps`
-  pins `Deps.Now` and fakes `Deps.Clipboard`, so no test touches the real
-  clipboard.
-- `internal/tui/app/persist_test.go` / `sync_test.go` — config persistence
-  and sync-event bridging.
-- `internal/syncer/retry_test.go` + `ratelimit_test.go` — `sleepRecorder`
-  plus the pinned engine clock: the retry ladder, Retry-After and 403
-  classification, and the shared rate-limit pause, no real sleeps.
-- `internal/gh/auth_test.go` — `isolateAuth` plus a recording `runner`: the
-  `gh auth token` fallback without spawning gh.
-- `internal/cmd/cmd_test.go` — `isolate` swaps `runProgram`/`newClient` and
-  drives `rootCmd` headlessly (first-run wizard, sync exit status).
+- Tests use `db.Open(":memory:")` and fake `gh.Doer` implementations. A test
+  that touches config persistence sets `t.Setenv("STATLINE_CONFIG", ...)` to
+  a temp path (`tui/app/app_test.go: testDeps`).
+- `metrics/metrics_test.go`: golden-value fixture, rows built with
+  `store.SavePullRequests`, offsets from the pinned `fixedNow`.
+- `syncer/engine_test.go`: `pagedDoer` serves canned pages keyed on query and
+  cursor; asserts watermark and backfill state.
+- `tui/app/app_test.go`: `teatest` harness with `emptyPageDoer`; `testDeps`
+  pins `Deps.Now` and fakes `Deps.Clipboard`.
+- `tui/app/persist_test.go`, `sync_test.go`: config persistence and
+  sync-event bridging.
+- `syncer/retry_test.go`, `ratelimit_test.go`: `sleepRecorder` and the pinned
+  engine clock, no real sleeps.
+- `gh/auth_test.go`: `isolateAuth` and a recording `runner`; no real `gh`.
+- `cmd/cmd_test.go`: `isolate` swaps `runProgram`/`newClient` and drives
+  `rootCmd` headlessly.
 
-## Known weak points (verified against the code, good first targets)
+## Known weak points
 
-1. ~~`internal/gh` and `internal/config` have no test files~~ Fixed: see
-   `gh/client_test.go` (`Classify`, `Actor`) and `config/config_test.go`
-   + `load_test.go` (`BotMatcher`, defaults, validation, YAML round-trip).
-   The `gh auth token` fallback (`auth.go`) is covered via the `runner`
-   seam (`auth_test.go`).
-2. ~~`sync_state.last_error` is written but **never read by any UI**~~
-   Fixed: `internal/doctor` derives per-repo health from `sync_state`
-   (`db.ListSyncStates`), rendered by the `S` view (`tui/pages/syncstatus.go`),
-   the status-bar badge, and `gh statline doctor`, which exits non-zero
-   when any repo is failing as `sync` already did. Renamed repos still
-   never self-heal because targets come from config, so the view says so
-   in as many words. New surfaces reading this data should go through
-   `doctor.Report`, not re-derive it.
-3. ~~`botLogins()` loads the entire `users` table into an `IN (...)` list per
-   query~~ Fixed (#106): exclusion is the `bot_actors` and
-   `visible_members` views (`db/migrations/0002_exclusion_views.sql`), fed
-   by `Store.MirrorBotGlobs`; a query says `IN (SELECT login FROM
-   visible_members WHERE team_id = :team)` through `metrics/query.go` and
-   nothing else. No metric query reads `users` any more.
-4. ~~Metric SQL strings are assembled by concatenation with positional `?`
-   args appended in matching order~~ Fixed (#106): every statement binds
-   `namedArgs` (`:team`, `:start`, `:end`, `:repos`) and the repo filter is
-   one JSON array through `json_each` (`repoScope()`), so there is no
-   argument order to get wrong. `metrics/repofilter_test.go` still pins
-   every entry point's filtered path and `metrics/exclusion_test.go` every
-   entry point's exclusion; `seed/golden_test.go` pins the numbers.
-5. `Movers` flags `prior == 0` as `IsNew` (no percentage; ranked ahead of
-   percentage movers by volume) and volume floors are hardcoded
-   (`moverFloor`) — tune with care, values are load-bearing for the
-   Trends UI.
-6. ~~Time-based tests use real `time.Now()` offsets; there is no clock
-   injection~~ Fixed: the `metrics` entry points take `now` explicitly
-   (`LastDays`, `TrendSeries`, `OpenAging`, `LoadDashboard`), the syncer
-   `Engine` and `db.Store` carry injectable clocks (the engine also an
-   injectable sleep), the app reads `Deps.Now`, and every time-relative
-   test pins one instant (`fixedNow`). New time-dependent code takes `now`
-   or reads a seam; never call `time.Now()` in `metrics`, `syncer` or `db`.
+Current as of this writing; delete an entry when you fix it.
+
+- Roster logins are matched exactly, so a login configured with different
+  capitals from GitHub's shows zeros without a warning.
+- The person queries rely on their caller for visibility (see "Writing a
+  metric query").
+- The open-PR card cannot show PRs untouched since before the backfill
+  horizon, and does not say so.
+- A team column is declared in three places: `teamColumns` and `teamCells`
+  (`export/views.go`) and `columns()` (`tui/pages/teamstats.go`), under two
+  sets of key names (the screen's keys are what `ui.sort` stores).
+- Trends has no series for closed-unmerged PRs or approval-to-merge lag.
+- No clock seam in `cmd/export.go`, `cmd/doctor.go`, `cmd/sync.go`,
+  `cmd/seed.go` or `tui/overlays/rangepicker.go`, and some older tests read
+  the wall clock (`cmd/export_test.go`, `tui/pages/charts_test.go`,
+  `seed/seed_test.go`, `tui/app/persist_test.go`,
+  `tui/overlays/rangepicker_test.go`). Don't add to either.
+- A renamed repo never heals by itself, because sync targets come from
+  config; `doctor` and the `S` view say so.
 
 ## Style
 

@@ -75,8 +75,8 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           # Pinned so a linter release cannot fail CI on an unrelated PR, and
-          # so `golangci-lint run` locally means the same thing. Bump this and
-          # CONTRIBUTING together.
+          # so `golangci-lint run` locally means the same thing. Bump this,
+          # AGENTS.md and CONTRIBUTING together.
           version: v2.16.0
 
   vuln:
