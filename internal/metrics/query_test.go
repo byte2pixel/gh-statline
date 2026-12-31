@@ -73,10 +73,10 @@ func TestFragmentsScopeThroughTheViews(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	count := func(t *testing.T, q string, f Filter) int {
+	count := func(t *testing.T, q sqlText, f Filter) int {
 		t.Helper()
 		var n int
-		if err := sqldb.QueryRow(q, namedArgs(f, Window{})...).Scan(&n); err != nil {
+		if err := sqldb.QueryRow(string(q), namedArgs(f, Window{})...).Scan(&n); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 		return n

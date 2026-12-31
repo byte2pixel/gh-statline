@@ -55,7 +55,7 @@ func Throughput(dbh *sql.DB, f Filter, w Window) ([]Bucket, error) {
 		FROM pull_requests p` + teamRepos() + `
 		WHERE (p.created_at >= :start OR p.merged_at >= :start)` +
 		repoScope() + visibleMember("p.author_login")
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func PersonRepos(dbh *sql.DB, f Filter, w Window, login string) ([]RepoBreakdown
 		JOIN repos re ON re.id = p.repo_id` + teamRepos() + `
 		WHERE` + oneMember("p.author_login") + ` AND (p.created_at >= :start OR p.merged_at >= :start)` + repoScope() + `
 		GROUP BY re.id`
-	rs, err := dbh.Query(q, args...)
+	rs, err := runQuery(dbh, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func PersonRepos(dbh *sql.DB, f Filter, w Window, login string) ([]RepoBreakdown
 		WHERE` + oneMember("r.author_login") + ` AND r.author_login != p.author_login
 		  AND r.submitted_at >= :start AND r.submitted_at < :end` + repoScope() + `
 		GROUP BY re.id`
-	rs, err = dbh.Query(q, args...)
+	rs, err = runQuery(dbh, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func PersonRepos(dbh *sql.DB, f Filter, w Window, login string) ([]RepoBreakdown
 		WHERE` + oneMember("ic.author_login") + ` AND ic.author_login != p.author_login
 		  AND ic.created_at >= :start AND ic.created_at < :end` + repoScope() + `
 		GROUP BY re.id`
-	rs, err = dbh.Query(q, args...)
+	rs, err = runQuery(dbh, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +246,7 @@ func PersonActivity(dbh *sql.DB, f Filter, w Window, login string) ([]float64, e
 		SELECT p.created_at
 		FROM pull_requests p` + teamRepos() + `
 		WHERE` + oneMember("p.author_login") + ` AND p.created_at >= :start AND p.created_at < :end` + repoScope()
-	rs, err := dbh.Query(q, args...)
+	rs, err := runQuery(dbh, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +269,7 @@ func PersonActivity(dbh *sql.DB, f Filter, w Window, login string) ([]float64, e
 		JOIN pull_requests p ON p.id = r.pr_id` + teamRepos() + `
 		WHERE` + oneMember("r.author_login") + ` AND r.author_login != p.author_login
 		  AND r.submitted_at >= :start AND r.submitted_at < :end` + repoScope() + notThreadReply("r.id")
-	rs, err = dbh.Query(q, args...)
+	rs, err = runQuery(dbh, q, args...)
 	if err != nil {
 		return nil, err
 	}
