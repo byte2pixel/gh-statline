@@ -1,8 +1,8 @@
 // Package doctor turns the cache's per-repo sync bookkeeping into a
 // report about how much of what statline shows can still be trusted.
 //
-// sync_state records the truth — when a repo last completed a walk, how
-// deep the walk reached, and why the last one failed — but a failing repo
+// sync_state records the truth — when a repo last synced cleanly, how deep
+// its walk reached, and why the last sync failed — but a failing repo
 // is invisible in every other view: its numbers simply stop moving, which
 // looks exactly like a quiet week. This package is the one place that
 // classifies and phrases that state, so the TUI page, the Markdown export
@@ -89,7 +89,7 @@ type Report struct {
 }
 
 // Healthy reports whether every repo that has ever synced completed its
-// last walk. It drives the TUI's warning badge and the exit status of
+// last sync. It drives the TUI's warning badge and the exit status of
 // `gh statline doctor`, so a repo that has never synced deliberately does
 // not count against it: a fresh install has nothing wrong with it yet, and
 // failing there would teach a cron job to ignore the command. That state

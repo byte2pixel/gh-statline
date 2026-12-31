@@ -29,6 +29,8 @@ func (d *factsDoer) DoWithContext(_ context.Context, query string, vars map[stri
 	}
 	var payload string
 	switch {
+	case strings.Contains(query, "OpenPRs"):
+		payload = openList("PR_A")
 	case strings.Contains(query, "ReviewFacts"):
 		ids, _ := vars["ids"].([]string)
 		d.mu.Lock()

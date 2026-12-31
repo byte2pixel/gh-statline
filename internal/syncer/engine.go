@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"slices"
 	"sync"
 	"time"
 
@@ -284,8 +285,9 @@ type prWalk struct {
 }
 
 // syncRepo walks one repo newest-updated-first until it reaches data it has
-// already processed (watermark − overlap) or the backfill horizon, then
-// verifies that the PR list didn't mutate mid-walk before committing.
+// already processed (watermark − overlap) or the backfill horizon, verifies
+// that the PR list didn't mutate mid-walk before committing, and then caches
+// the open PRs the walk did not reach (see syncOpen).
 func (e *Engine) syncRepo(ctx context.Context, t Target, lim *limiter, events chan<- Event) (int, error) {
 	state, err := e.Store.GetSyncState(t.RepoID)
 	if err != nil {
@@ -349,10 +351,101 @@ func (e *Engine) syncRepo(ctx context.Context, t Target, lim *limiter, events ch
 	if state.BackfillUntil == nil || stopAt < *state.BackfillUntil {
 		newState.BackfillUntil = &stopAt
 	}
+	// The walk's progress lands first, so that a failure or a quit in
+	// syncOpen does not cost it.
+	if err := e.Store.SetSyncState(newState); err != nil {
+		return total, err
+	}
+
+	open, err := e.syncOpen(ctx, t, total, lim, events)
+	total += open
+	if err != nil {
+		return total, fmt.Errorf("fetching open PRs of %s: %w", t, err)
+	}
+
+	// These two describe the whole sync, so they wait for all of it.
 	syncedAt := now.Unix()
 	newState.LastSyncedAt = &syncedAt
 	newState.LastError = nil
 	return total, e.Store.SetSyncState(newState)
+}
+
+// syncOpen fetches the open PRs the cache does not hold as open. The walk
+// orders by updatedAt and stops at the horizon, so it never reaches one left
+// untouched since before then; the listing has no age limit. It moves neither
+// the watermark nor the backfill floor, which describe the walk. Every run
+// lists again, so a PR that a close pushed across a page boundary mid-listing
+// is picked up next time. prior is the walk's count, for RepoPage.
+func (e *Engine) syncOpen(ctx context.Context, t Target, prior int, lim *limiter, events chan<- Event) (int, error) {
+	var (
+		stored int
+		cursor string
+	)
+	for {
+		if err := lim.wait(ctx, events); err != nil {
+			return stored, err
+		}
+		var page *gh.OpenPRPage
+		err := e.withRetry(ctx, lim, events, func() error {
+			var err error
+			page, err = gh.FetchOpenPRIDs(ctx, e.Doer, t.Owner, t.Name, cursor)
+			return err
+		})
+		if err != nil {
+			return stored, err
+		}
+		lim.note(page.RateLimit)
+
+		missing, err := e.Store.NotCachedOpen(t.RepoID, page.IDs)
+		if err != nil {
+			return stored, err
+		}
+		// A walk page's size keeps each lookup, nested reviews and comments
+		// included, as cheap for the API as a page.
+		for ids := range slices.Chunk(missing, e.Opts.PageSize) {
+			n, err := e.fetchByID(ctx, t, ids, lim, events)
+			stored += n
+			if err != nil {
+				return stored, err
+			}
+			emit(ctx, events, RepoPage{Repo: t.String(), PRs: prior + stored})
+		}
+
+		if !page.HasNextPage {
+			return stored, nil
+		}
+		cursor = page.EndCursor
+	}
+}
+
+// fetchByID caches one batch of PRs named by node id, complete with their
+// reviews and comments.
+func (e *Engine) fetchByID(ctx context.Context, t Target, ids []string, lim *limiter, events chan<- Event) (int, error) {
+	if err := lim.wait(ctx, events); err != nil {
+		return 0, err
+	}
+	var nodes []gh.PRNode
+	err := e.withRetry(ctx, lim, events, func() error {
+		var rl gh.RateLimit
+		var err error
+		nodes, rl, err = gh.FetchPRsByID(ctx, e.Doer, ids)
+		lim.note(rl)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	batch := make([]db.PullRequest, 0, len(nodes))
+	for _, node := range nodes {
+		if err := e.resolveOverflow(ctx, &node, lim, events); err != nil {
+			return 0, fmt.Errorf("fetching overflow for #%d: %w", node.Number, err)
+		}
+		batch = append(batch, convertPR(node, t.RepoID))
+	}
+	if err := e.Store.SavePullRequests(batch); err != nil {
+		return 0, fmt.Errorf("saving: %w", err)
+	}
+	return len(batch), nil
 }
 
 // walkPRs is one walk attempt: page newest-updated-first until a node
@@ -451,7 +544,7 @@ func (e *Engine) probeUnchanged(ctx context.Context, t Target, sig walkSig, lim 
 }
 
 // resolveOverflow completes a PR whose nested reviews/comments exceeded the
-// main walk's first:50 by paging the rest via node(id:) queries. Rare
+// first:50 selected with it by paging the rest via node(id:) queries. Rare
 // (giant discussion threads), so per-PR follow-ups are fine.
 func (e *Engine) resolveOverflow(ctx context.Context, node *gh.PRNode, lim *limiter, events chan<- Event) error {
 	if node.Reviews.PageInfo.HasNextPage {

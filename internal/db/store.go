@@ -191,6 +191,32 @@ func respell(tx *sql.Tx, from, to string) error {
 	return nil
 }
 
+// NotCachedOpen returns those of ids that the cache does not hold as an open
+// PR of repoID, in the order given.
+func (s *Store) NotCachedOpen(repoID int64, ids []string) ([]string, error) {
+	listed, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rs, err := s.DB.Query(`
+		SELECT value FROM json_each(?)
+		WHERE value NOT IN (SELECT id FROM pull_requests WHERE repo_id = ? AND state = 'OPEN')
+		ORDER BY key`, string(listed), repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	var out []string
+	for rs.Next() {
+		var id string
+		if err := rs.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rs.Err()
+}
+
 // SyncState is the per-repo incremental-sync bookkeeping.
 type SyncState struct {
 	RepoID           int64
@@ -213,7 +239,7 @@ func (s *Store) GetSyncState(repoID int64) (SyncState, error) {
 
 // SetSyncState overwrites every column, nil fields included — callers must
 // pass a fully loaded state, not a partial one. It belongs to the success
-// path; a failed walk records itself via SetSyncError instead.
+// path; a failed sync records itself via SetSyncError instead.
 func (s *Store) SetSyncState(st SyncState) error {
 	_, err := s.DB.Exec(`
 		INSERT INTO sync_state (repo_id, watermark_updated, backfill_until, last_synced_at, last_error)
@@ -227,9 +253,9 @@ func (s *Store) SetSyncState(st SyncState) error {
 	return err
 }
 
-// SetSyncError records a failed walk without touching the incremental
-// bookkeeping: the watermark, backfill floor and last_synced_at keep
-// meaning "last successful walk".
+// SetSyncError records a failed sync without touching the incremental
+// bookkeeping: the watermark and backfill floor keep describing the last
+// successful walk, and last_synced_at the last clean sync.
 func (s *Store) SetSyncError(repoID int64, msg string) error {
 	_, err := s.DB.Exec(`
 		INSERT INTO sync_state (repo_id, last_error) VALUES (?, ?)
