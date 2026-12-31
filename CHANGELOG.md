@@ -17,6 +17,10 @@
   headline while the page was open, and the whole page when the sync status
   view (`S`) was open over it. It now reloads with the table, and hiding that
   member from the status view no longer leaves their page to return to.
+- Leaving a member's page while it was still loading no longer brings it back.
+  Before, the page opened whenever its load finished, so two quick presses of
+  `esc` from the sync status view, or a window change and then `esc`, could
+  reopen it, and choosing two members in quick succession could show the first.
 - Released macOS binaries now need macOS 13 or later: statline is built with
   Go 1.27, which dropped macOS 12.
 - Coverage now follows the shallowest repository in view, not the deepest.
