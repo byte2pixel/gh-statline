@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Trends now charts abandoned pull requests (closed without merging) and the
+  median approval-to-merge wait week by week, and the movers list includes
+  members whose abandoned count rose or fell. The trends export gains the
+  columns `prs_closed_unmerged` and `approval_to_merge_p50_seconds`, and
+  `abandoned` rows in its per-member table; what it had is unchanged. With
+  eight metric cards, a short terminal such as 80×24 draws them as one-line
+  sparklines instead of column charts.
 - The open-PR card now shows open pull requests of any age. Before, one left
   untouched since before the backfill horizon (120 days by default) never
   reached the cache, so the oldest could be missing. Every sync now also

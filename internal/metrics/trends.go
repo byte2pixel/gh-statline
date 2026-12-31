@@ -33,7 +33,8 @@ type TrendData struct {
 // the same length as TrendData.Weeks.
 type TeamTrend struct {
 	Opened, Merged, Reviews, Comments []int
-	Cycle, TTFR                       []time.Duration // weekly p50; 0 = no samples
+	Closed                            []int           // closed without merging
+	Cycle, TTFR, ApprMerge            []time.Duration // weekly p50; 0 = no samples
 }
 
 // MemberTrend holds one member's weekly counts. Medians stay team-level:
@@ -41,6 +42,7 @@ type TeamTrend struct {
 type MemberTrend struct {
 	Login                             string
 	Opened, Merged, Reviews, Comments []int
+	Closed                            []int
 }
 
 // TrendSeries computes up to weeks trailing 7-day buckets ending now. The
@@ -48,8 +50,9 @@ type MemberTrend struct {
 // CoverageFloor); zero weeks until the first full sync completes, so short
 // history never renders as misleading zeros. Definitions match TeamStats:
 // hidden members and bots are excluded, self-reviews and self-comments
-// don't count, cycle is attributed to the merge week and TTFR to the PR's
-// created week.
+// don't count, cycle and approval-to-merge are attributed to the merge week,
+// a close without merging to the close week, and TTFR to the PR's created
+// week.
 func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, error) {
 	end := now.Unix() + 1
 	n := weeks
@@ -83,6 +86,7 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 			Merged:   make([]int, n),
 			Reviews:  make([]int, n),
 			Comments: make([]int, n),
+			Closed:   make([]int, n),
 		}
 		order = append(order, m)
 	}
@@ -92,7 +96,9 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 		Team: TeamTrend{
 			Opened: make([]int, n), Merged: make([]int, n),
 			Reviews: make([]int, n), Comments: make([]int, n),
-			Cycle: make([]time.Duration, n), TTFR: make([]time.Duration, n),
+			Closed: make([]int, n),
+			Cycle:  make([]time.Duration, n), TTFR: make([]time.Duration, n),
+			ApprMerge: make([]time.Duration, n),
 		},
 	}
 	for i := range d.Weeks {
@@ -101,12 +107,14 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 
 	span := Window{Start: start, End: end}
 
-	// PRs: opened per created week, merged per merge week, team cycle
-	// samples per merge week.
+	// PRs: opened per created week, merged per merge week, closed without
+	// merging per close week, team cycle samples per merge week. The WHERE
+	// is a prefilter over all three timestamps: without closed_at, a PR
+	// opened before the first week and closed inside the series is missed.
 	q := `
-		SELECT p.author_login, p.created_at, p.merged_at
+		SELECT p.author_login, p.created_at, p.merged_at, p.closed_at
 		FROM pull_requests p` + teamRepos() + `
-		WHERE (p.created_at >= :start OR p.merged_at >= :start)` +
+		WHERE (p.created_at >= :start OR p.merged_at >= :start OR p.closed_at >= :start)` +
 		repoScope() + visibleMember("p.author_login")
 	rs, err := runQuery(dbh, q, namedArgs(f, span)...)
 	if err != nil {
@@ -117,8 +125,8 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 	for rs.Next() {
 		var login string
 		var created int64
-		var merged sql.NullInt64
-		if err := rs.Scan(&login, &created, &merged); err != nil {
+		var merged, closed sql.NullInt64
+		if err := rs.Scan(&login, &created, &merged, &closed); err != nil {
 			return TrendData{}, err
 		}
 		m, member := byLogin[login]
@@ -132,6 +140,12 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 			if i := weekIdx(merged.Int64); i >= 0 && i < n && merged.Int64 < end {
 				m.Merged[i]++
 				cycles[i] = append(cycles[i], merged.Int64-created)
+			}
+		}
+		// A merged PR carries closed_at too.
+		if !merged.Valid && closed.Valid {
+			if i := weekIdx(closed.Int64); i >= 0 && i < n && closed.Int64 < end {
+				m.Closed[i]++
 			}
 		}
 	}
@@ -218,6 +232,18 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 		}
 	}
 
+	// Approval-to-merge samples bucketed by the merge week.
+	lagSamples, err := approvalLags(dbh, f, span)
+	if err != nil {
+		return TrendData{}, err
+	}
+	lags := make([][]int64, n)
+	for _, s := range lagSamples {
+		if i := weekIdx(s.Merged); i >= 0 && i < n {
+			lags[i] = append(lags[i], s.Secs)
+		}
+	}
+
 	for i := 0; i < n; i++ {
 		if v, ok := median(cycles[i]); ok {
 			d.Team.Cycle[i] = time.Duration(v) * time.Second
@@ -225,23 +251,26 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 		if v, ok := median(ttfrs[i]); ok {
 			d.Team.TTFR[i] = time.Duration(v) * time.Second
 		}
+		if v, ok := median(lags[i]); ok {
+			d.Team.ApprMerge[i] = time.Duration(v) * time.Second
+		}
 	}
 	for _, login := range order {
 		m := byLogin[login]
 		d.Members = append(d.Members, *m)
-		for i := 0; i < n; i++ {
-			d.Team.Opened[i] += m.Opened[i]
-			d.Team.Merged[i] += m.Merged[i]
-			d.Team.Reviews[i] += m.Reviews[i]
-			d.Team.Comments[i] += m.Comments[i]
+		for _, mt := range CountMetrics {
+			team := mt.OfTeam(d.Team)
+			for i, v := range mt.Of(*m) {
+				team[i] += v
+			}
 		}
 	}
 	return d, nil
 }
 
-// Metric identifies one of the four weekly count series a trend carries.
-// The movers ranking, the trends cards, and the exports all look a series
-// up by it, never by its label, so renaming a label cannot strand a lookup.
+// Metric identifies one of the weekly count series a trend carries. The
+// movers ranking, the trends cards, and the exports all look a series up by
+// it, never by its label, so renaming a label cannot strand a lookup.
 type Metric int
 
 const (
@@ -249,54 +278,77 @@ const (
 	MetricMerged
 	MetricReviews
 	MetricComments
+	MetricClosed
 )
 
+type metricDef struct {
+	label string
+	// floor is the minimum volume (on the larger of the two halves) a
+	// member/metric pair needs before a percent change is worth reporting,
+	// about one event a week or more, so 1→3 PRs never shows up as +200%.
+	floor int
+	// moreIsWorse marks a count of something unwanted, so a rise is bad news.
+	moreIsWorse bool
+	member      func(MemberTrend) []int
+	team        func(TeamTrend) []int
+}
+
+// metricDefs describes every Metric, in display order. A new one is a
+// constant above, a row here, and its series on TeamTrend and MemberTrend.
+var metricDefs = [...]metricDef{
+	MetricOpened: {label: "PRs opened", floor: 4,
+		member: func(t MemberTrend) []int { return t.Opened },
+		team:   func(t TeamTrend) []int { return t.Opened }},
+	MetricMerged: {label: "PRs merged", floor: 4,
+		member: func(t MemberTrend) []int { return t.Merged },
+		team:   func(t TeamTrend) []int { return t.Merged }},
+	MetricReviews: {label: "reviews", floor: 6,
+		member: func(t MemberTrend) []int { return t.Reviews },
+		team:   func(t TeamTrend) []int { return t.Reviews }},
+	MetricComments: {label: "comments", floor: 8,
+		member: func(t MemberTrend) []int { return t.Comments },
+		team:   func(t TeamTrend) []int { return t.Comments }},
+	MetricClosed: {label: "abandoned", floor: 4, moreIsWorse: true,
+		member: func(t MemberTrend) []int { return t.Closed },
+		team:   func(t TeamTrend) []int { return t.Closed }},
+}
+
 // CountMetrics lists every Metric in display order.
-var CountMetrics = []Metric{MetricOpened, MetricMerged, MetricReviews, MetricComments}
+var CountMetrics = func() []Metric {
+	out := make([]Metric, len(metricDefs))
+	for i := range out {
+		out[i] = Metric(i)
+	}
+	return out
+}()
+
+func (m Metric) known() bool { return m >= 0 && int(m) < len(metricDefs) }
 
 // String is the label the movers print for the metric.
 func (m Metric) String() string {
-	switch m {
-	case MetricOpened:
-		return "PRs opened"
-	case MetricMerged:
-		return "PRs merged"
-	case MetricReviews:
-		return "reviews"
-	case MetricComments:
-		return "comments"
+	if !m.known() {
+		return fmt.Sprintf("metric(%d)", int(m))
 	}
-	return fmt.Sprintf("metric(%d)", int(m))
+	return metricDefs[m].label
 }
+
+// MoreIsWorse reports whether a rise in the metric is bad news.
+func (m Metric) MoreIsWorse() bool { return m.known() && metricDefs[m].moreIsWorse }
 
 // Of returns the member's weekly series for the metric.
 func (m Metric) Of(t MemberTrend) []int {
-	switch m {
-	case MetricOpened:
-		return t.Opened
-	case MetricMerged:
-		return t.Merged
-	case MetricReviews:
-		return t.Reviews
-	case MetricComments:
-		return t.Comments
+	if !m.known() {
+		return nil
 	}
-	return nil
+	return metricDefs[m].member(t)
 }
 
 // OfTeam returns the team-wide weekly series for the metric.
 func (m Metric) OfTeam(t TeamTrend) []int {
-	switch m {
-	case MetricOpened:
-		return t.Opened
-	case MetricMerged:
-		return t.Merged
-	case MetricReviews:
-		return t.Reviews
-	case MetricComments:
-		return t.Comments
+	if !m.known() {
+		return nil
 	}
-	return nil
+	return metricDefs[m].team(t)
 }
 
 // Mover is one member/metric pair whose recent volume shifted meaningfully.
@@ -359,16 +411,6 @@ func (m Mover) StreakLabel() string {
 	return ""
 }
 
-// moverFloor is the minimum volume (on the larger of the two halves) a
-// member/metric pair needs before a percent change is worth reporting —
-// roughly one event per week — so 1→3 PRs never shows up as +200%.
-var moverFloor = [...]int{
-	MetricOpened:   4,
-	MetricMerged:   4,
-	MetricReviews:  6,
-	MetricComments: 8,
-}
-
 // Movers ranks members whose recent weeks shifted most vs the weeks before:
 // percent change gated by a per-metric volume floor, |Pct| descending with
 // absolute delta then login as tie-breaks, at most one metric per member
@@ -406,7 +448,7 @@ func Movers(members []MemberTrend, limit int) (risers, fallers []Mover) {
 			if prior > larger {
 				larger = prior
 			}
-			if larger < moverFloor[mt] {
+			if larger < metricDefs[mt].floor {
 				continue
 			}
 			c := Mover{

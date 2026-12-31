@@ -33,8 +33,8 @@ type Trends struct {
 
 func NewTrends(th *theme.Theme, km keys.KeyMap) *Trends {
 	t := &Trends{theme: th}
-	// Two 3-card rows of metrics above the movers card, which takes the
-	// whole bottom row: its rows are wide.
+	// Three rows of metrics above the movers card, which takes the whole
+	// bottom row: its rows are wide.
 	t.grid = newCardGrid([]card[trendCtx]{
 		trendCountCard{k: "opened", name: "PRs opened", slot: 0, metric: metrics.MetricOpened},
 		trendCountCard{k: "merged", name: "Merged", slot: 1, metric: metrics.MetricMerged},
@@ -44,8 +44,11 @@ func NewTrends(th *theme.Theme, km keys.KeyMap) *Trends {
 			team: func(t metrics.TeamTrend) []time.Duration { return t.Cycle }},
 		trendDurCard{k: "ttfr", name: "TTFR p50", slot: 5,
 			team: func(t metrics.TeamTrend) []time.Duration { return t.TTFR }},
+		trendCountCard{k: "abandoned", name: "Abandoned PRs", slot: 6, metric: metrics.MetricClosed},
+		trendDurCard{k: "apprmerge", name: "Appr→merge p50", slot: 7,
+			team: func(t metrics.TeamTrend) []time.Duration { return t.ApprMerge }},
 		trendMoversCard{},
-	}, [][]int{{0, 1, 2}, {3, 4, 5}, {6}}, "trend:", km, th)
+	}, [][]int{{0, 1, 2}, {3, 4, 5}, {6, 7}, {8}}, "trend:", km, th)
 	t.grid.ctx = t.ctx
 	// Trend headlines carry their own delta colors, so the shell leaves them
 	// as they are. The cards index the week series, so fullscreen rendering
@@ -124,14 +127,24 @@ func (t *Trends) View() string {
 
 const minTrendsH = 12
 
-// gridGeometry fits the coverage line, two metric-card rows, and the movers
+// moversH is the movers box that holds its three lines a side.
+const moversH = 6
+
+// gridGeometry fits the coverage line, three metric-card rows, and the movers
 // row into exactly the page height. ok=false means the terminal is too short.
 func (t *Trends) gridGeometry() (rowHs []int, ok bool) {
 	avail := t.grid.height - 1 // coverage line
 	if avail < minTrendsH {
 		return nil, false
 	}
-	return splitRows(avail, 3), true
+	if avail >= 4*moversH {
+		return splitRows(avail, 4), true
+	}
+	// Short of four full rows, the metric rows shrink to a sparkline (four
+	// lines) before the movers row loses any of its own; at three lines a
+	// box shows its heading alone.
+	movers := min(max(avail-3*4, 3), moversH)
+	return append(splitRows(avail-movers, 3), movers), true
 }
 
 func (t *Trends) coverageLine() string {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/byte2pixel/gh-statline/internal/metrics"
 	"github.com/byte2pixel/gh-statline/internal/tui/components"
+	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
 
 // trendCtx carries what every trend card needs to draw itself.
@@ -49,14 +50,23 @@ func trendChart(ctx trendCtx, vals []float64, w, h int, mark lipgloss.Style) []s
 	return append(rows, trendAxis(ctx, chartW))
 }
 
+// trendDelta is the count delta whose colours suit the metric.
+func trendDelta(m metrics.Metric) func(th *theme.Theme, curr, prev int, hasPrev bool) (string, lipgloss.Style) {
+	if m.MoreIsWorse() {
+		return deltaBurden
+	}
+	return deltaCount
+}
+
 // latestWoW formats "latest  delta-vs-last-week" for a count series.
-func latestWoW(ctx trendCtx, vals []int) string {
+func latestWoW(ctx trendCtx, metric metrics.Metric) string {
+	vals := metric.OfTeam(ctx.d.Team)
 	n := len(vals)
 	prev := 0
 	if n >= 2 {
 		prev = vals[n-2]
 	}
-	d, st := deltaCount(ctx.th, vals[n-1], prev, n >= 2)
+	d, st := trendDelta(metric)(ctx.th, vals[n-1], prev, n >= 2)
 	return lipgloss.NewStyle().Bold(true).Foreground(ctx.th.Primary).Render(fmt.Sprintf("%d", vals[n-1])) +
 		" this wk " + st.Render(d)
 }
@@ -73,7 +83,7 @@ func (c trendCountCard) key() string   { return c.k }
 func (c trendCountCard) title() string { return c.name }
 
 func (c trendCountCard) headline(ctx trendCtx) string {
-	return latestWoW(ctx, c.metric.OfTeam(ctx.d.Team))
+	return latestWoW(ctx, c.metric)
 }
 
 func (c trendCountCard) body(ctx trendCtx, w, h int, full bool) string {
@@ -160,7 +170,7 @@ func (c trendCountCard) memberRows(ctx trendCtx, w, half int, mark lipgloss.Styl
 		if half == 0 {
 			display = r.vals[n-1]
 		}
-		d, st := deltaCount(ctx.th, recent, prior, hasPrior)
+		d, st := trendDelta(c.metric)(ctx.th, recent, prior, hasPrior)
 		out = append(out, ctx.label().Render(components.Pad(r.login, loginW+2))+
 			components.Sparkrow(vals, max, mark, ctx.faint())+
 			ctx.value().Render(fmt.Sprintf("%4d", display))+
@@ -281,8 +291,9 @@ func (trendMoversCard) headline(ctx trendCtx) string {
 // moverLine formats one mover; withSpark adds the member's weekly series
 // for the moved metric (fullscreen only).
 func moverLine(ctx trendCtx, m metrics.Mover, loginW int, withSpark bool) string {
+	// The arrow says which way it went; the colour says whether that is good.
 	st := ctx.good()
-	if !m.Rising() {
+	if m.Rising() == m.Metric.MoreIsWorse() {
 		st = ctx.bad()
 	}
 	badge := ""

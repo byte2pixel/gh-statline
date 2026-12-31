@@ -28,13 +28,15 @@ and commenting, across the repos your team actually works in.
   scrollable fullscreen view; the review matrix pans with its name labels
   pinned, and `o` on the open-PR card opens a stale PR in your browser.
 - **Trends** — where the numbers are heading: a card per headline metric
-  showing its 12-week trajectory with week-over-week deltas, plus a movers
-  card for the members whose recent volume rose or fell the most
-  ("reviews 2 → 8, up 4w running"). Cards expand to fullscreen —
-  count metrics break down into per-member weekly sparklines, movers drop
-  the top-3 cap. Weekly buckets are fixed regardless of the time window,
-  and the series only reaches as far back as the cache honestly covers
-  every repo in view.
+  (PRs opened, merged and abandoned, reviews, comments, median cycle time,
+  time to first review and approval-to-merge wait) showing its 12-week
+  trajectory with week-over-week deltas, plus a movers card for the members
+  whose recent volume rose or fell the most ("reviews 2 → 8, up 4w
+  running"). A rise in abandoned PRs reads as bad news. Cards expand to
+  fullscreen — count metrics break down into per-member weekly sparklines,
+  movers drop the top-3 cap. Weekly buckets are fixed regardless of the time
+  window, and the series only reaches as far back as the cache honestly
+  covers every repo in view.
 - **Person drill-down** — headline stats, daily activity sparkline, and a
   per-repo breakdown for any teammate.
 - **Time windows** — cycle 7/14/30/90-day presets with `w`, or pick a custom
@@ -278,6 +280,11 @@ scratch profile, or the seeded demo team, away from your real config.
   its close, like a merge is counted in the window holding its merge. The
   rate beside it (tiles, person page) is abandoned over merged plus
   abandoned in the same window, and is left out when nothing was resolved.
+- A trend week is attributed like a window: a merge, its cycle time and its
+  approval-to-merge wait go to the week of the merge, an abandoned PR to the
+  week it was closed, and time to first review to the week the PR was opened.
+  Movers rank abandoned PRs like the other counts, once a member has four in
+  one of the two four-week halves it compares.
 - A roster login names its GitHub account in any capitals, as GitHub itself
   reads it; the views show GitHub's spelling once the cache has it.
 - Hidden members and bots are excluded as actors from every number,

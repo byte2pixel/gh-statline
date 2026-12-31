@@ -90,12 +90,89 @@ func TestTrendSeriesGoldenValues(t *testing.T) {
 			t.Errorf("team.Cycle[%d] = %v, want %v", i, c, wantCycle[i])
 		}
 	}
+	// Approval-to-merge p50 per merge week: PR1 bob at open+12h, merged at
+	// open+24h; PR3 the hidden carol an hour before the merge. PR4 merged
+	// with no approval and is no sample.
+	wantAppr := map[int]time.Duration{wk(9): 12 * time.Hour, wk(1): time.Hour}
+	for i, v := range d.Team.ApprMerge {
+		if v != wantAppr[i] {
+			t.Errorf("team.ApprMerge[%d] = %v, want %v", i, v, wantAppr[i])
+		}
+	}
+	// Nothing in the fixture was closed without merging.
+	checkWeeks("team.Closed", d.Team.Closed, map[int]int{})
+
 	// TTFR p50 per created week: PR1 12h (bot review skipped) at wk(10);
 	// PR2 24h (glob bot skipped) and PR3 24h both created in wk(5)==wk(3).
 	wantTTFR := map[int]time.Duration{wk(10): 12 * time.Hour, wk(5): 24 * time.Hour}
 	for i, v := range d.Team.TTFR {
 		if v != wantTTFR[i] {
 			t.Errorf("team.TTFR[%d] = %v, want %v", i, v, wantTTFR[i])
+		}
+	}
+}
+
+// Stated intent: Trends charts closes without merging in the week of the
+// close and approval-to-merge lag in the week of the merge, as the dashboard
+// attributes them. PR20 and PR21 opened before the first plotted week, where
+// only closed_at (PR20) or merged_at (PR21) keeps the row in the query.
+//
+//	PR20 alice, opened now-100d, closed unmerged now-8d
+//	PR21 alice, opened now-100d, merged now-30d, so closed_at is set too:
+//	     bob approved at merge-10d and again at merge-2h (the last dates it)
+//	PR22 bob, opened now-32d, merged now-29d, alice approved at merge-10h
+//	PR23 bob, opened now-33d, merged now-31d, alice approved at merge-6h
+//
+// The three merges share a week: 2h, 6h, 10h, so the median is 6h.
+func TestTrendSeriesAttributesClosesAndApprovalLags(t *testing.T) {
+	store, teamID, repoID := fixture(t)
+	setFloor(t, store, repoID, fixedNow.AddDate(0, 0, -120).Unix())
+	now := fixedNow.Unix()
+	at := func(d int64) int64 { return now - d }
+	merged := func(id string, number int, author, approver string, opened, mergedAt, lag int64) db.PullRequest {
+		return db.PullRequest{
+			ID: id, RepoID: repoID, Number: number, Author: author, Title: id,
+			State: "MERGED", CreatedAt: opened, MergedAt: &mergedAt, ClosedAt: &mergedAt,
+			UpdatedAt: mergedAt, Additions: 1, Deletions: 1, ChangedFiles: 1,
+			Reviews: []db.Review{{ID: id + "-R", Author: approver, State: "APPROVED", SubmittedAt: mergedAt - lag}},
+		}
+	}
+	closed := at(8 * day)
+	pr21 := merged("PR21", 21, "alice", "bob", at(100*day), at(30*day), 2*3600)
+	pr21.Reviews = append(pr21.Reviews, db.Review{ID: "PR21-R0", Author: "bob", State: "APPROVED",
+		SubmittedAt: at(40 * day)})
+	if err := store.SavePullRequests([]db.PullRequest{
+		{
+			ID: "PR20", RepoID: repoID, Number: 20, Author: "alice", Title: "abandoned",
+			State: "CLOSED", CreatedAt: at(100 * day), ClosedAt: &closed, UpdatedAt: closed,
+			Additions: 1, Deletions: 1, ChangedFiles: 1,
+		},
+		pr21,
+		merged("PR22", 22, "bob", "alice", at(32*day), at(29*day), 10*3600),
+		merged("PR23", 23, "bob", "alice", at(33*day), at(31*day), 6*3600),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := TrendSeries(store.DB, Filter{TeamID: teamID}, TrendWeeks, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, bob := d.Members[0], d.Members[1]
+	for i := range d.Weeks {
+		want := 0
+		if i == wk(8) {
+			want = 1
+		}
+		if alice.Closed[i] != want || bob.Closed[i] != 0 || d.Team.Closed[i] != want {
+			t.Errorf("closed[%d]: alice %d, bob %d, team %d; want %d, 0, %d",
+				i, alice.Closed[i], bob.Closed[i], d.Team.Closed[i], want, want)
+		}
+	}
+	wantAppr := map[int]time.Duration{wk(30): 6 * time.Hour, wk(9): 12 * time.Hour, wk(1): time.Hour}
+	for i, v := range d.Team.ApprMerge {
+		if v != wantAppr[i] {
+			t.Errorf("team.ApprMerge[%d] = %v, want %v", i, v, wantAppr[i])
 		}
 	}
 }
@@ -167,7 +244,8 @@ func TestTrendSeriesCoverageTruncation(t *testing.T) {
 }
 
 func member(login string, opened, merged, reviews, comments []int) MemberTrend {
-	return MemberTrend{Login: login, Opened: opened, Merged: merged, Reviews: reviews, Comments: comments}
+	return MemberTrend{Login: login, Opened: opened, Merged: merged, Reviews: reviews, Comments: comments,
+		Closed: make([]int, len(opened))}
 }
 
 func flat(n, v int) []int {
@@ -276,6 +354,23 @@ func TestMovers(t *testing.T) {
 		}
 	})
 
+	// Stated intent: closes without merging join the movers, with the floor
+	// opened and merged PRs have.
+	t.Run("abandoned PRs rank from four in a half", func(t *testing.T) {
+		abandoned := func(login string, closed []int) MemberTrend {
+			m := member(login, z, z, z, z)
+			m.Closed = closed
+			return m
+		}
+		r, _ := Movers([]MemberTrend{
+			abandoned("three", []int{0, 0, 0, 0, 0, 1, 1, 1}),
+			abandoned("four", []int{0, 0, 0, 0, 1, 1, 1, 1}),
+		}, 3)
+		if len(r) != 1 || r[0].Login != "four" || r[0].Metric != MetricClosed || r[0].Recent != 4 {
+			t.Fatalf("abandoned risers = %+v, want four alone", r)
+		}
+	})
+
 	t.Run("six weeks uses three-week halves", func(t *testing.T) {
 		r, _ := Movers([]MemberTrend{member("a",
 			[]int{1, 1, 1, 2, 2, 2}, z[:6], z[:6], z[:6])}, 3)
@@ -377,7 +472,8 @@ func TestMoverLabels(t *testing.T) {
 // staying spelled one way.
 func TestMetricSeries(t *testing.T) {
 	mt := member("a", []int{1}, []int{2}, []int{3}, []int{4})
-	tt := TeamTrend{Opened: []int{10}, Merged: []int{20}, Reviews: []int{30}, Comments: []int{40}}
+	mt.Closed = []int{5}
+	tt := TeamTrend{Opened: []int{10}, Merged: []int{20}, Reviews: []int{30}, Comments: []int{40}, Closed: []int{50}}
 	want := map[Metric]struct {
 		label        string
 		member, team int
@@ -386,6 +482,7 @@ func TestMetricSeries(t *testing.T) {
 		MetricMerged:   {"PRs merged", 2, 20},
 		MetricReviews:  {"reviews", 3, 30},
 		MetricComments: {"comments", 4, 40},
+		MetricClosed:   {"abandoned", 5, 50},
 	}
 	if len(CountMetrics) != len(want) {
 		t.Fatalf("CountMetrics has %d entries, want %d", len(CountMetrics), len(want))

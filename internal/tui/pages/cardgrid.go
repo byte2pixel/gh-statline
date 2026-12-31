@@ -349,14 +349,23 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 	// line would make the card taller than budgeted and clip the footer.
 	guard := lipgloss.NewStyle().MaxWidth(innerW)
 	contentH := innerH + 1 // title line + body
+	var body string
+	// A three-line box has room for its heading alone, and lipgloss reads
+	// MaxHeight(0) as no limit.
+	if innerH > 0 {
+		body = cd.body(ctx, innerW, innerH, false)
+	}
 	var content string
-	if body := cd.body(ctx, innerW, innerH, false); body != "" {
+	switch {
+	case body != "":
 		content = lipgloss.JoinVertical(lipgloss.Left,
 			guard.Render(title+head), guard.MaxHeight(innerH).Render(body))
-	} else {
+	case innerH > 0:
 		// Only the heading says the card is empty, so on a narrow terminal it
 		// wraps into the unused body lines instead of being cut off.
 		content = lipgloss.NewStyle().Width(innerW).MaxHeight(contentH).Render(title + head)
+	default:
+		content = guard.Render(title + head)
 	}
 	// Pad to exactly contentH lines so cards in a row box equally.
 	if n := lipgloss.Height(content); n < contentH {
