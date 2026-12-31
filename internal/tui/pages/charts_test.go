@@ -3,6 +3,7 @@ package pages
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -452,6 +453,68 @@ func TestGridNavigationThreeColumns(t *testing.T) {
 	c.HandleKey(press("h"))
 	if c.grid.focus != 0 {
 		t.Errorf("h,h from the row start: focus = %d, want 0 (edges clamp, no wrap)", c.grid.focus)
+	}
+}
+
+// Bug: on an 80-column terminal a card cut its headline at the right edge, so
+// PR throughput read "76 opene" and the punch card showed 22 for 226 events.
+// The numbers are the last 30 days of the seeded demo team.
+func TestChartsHeadlinesShortenInsteadOfBeingCut(t *testing.T) {
+	d := bigChartData(12) // 102 of its reviewer and author pairs are not zero
+	day := d.Buckets[0].Day
+	d.Buckets = []metrics.Bucket{{Day: day, Opened: 40, Merged: 30}, {Day: day.AddDate(0, 0, 1), Opened: 36, Merged: 32}}
+	d.Rows = []metrics.Row{{Login: "rosa", ReviewsGiven: 150, Approved: 150, CommentsGiven: 558, CommentsRecv: 551}}
+	d.Trend[len(d.Trend)-1].Median = 48240 * time.Second
+	d.TTFR.Counts = []int{12, 15, 21, 11, 14} // 48 of 73 within a day
+	d.Sizes.Counts = []int{22, 16, 24, 12, 2}
+	d.Aging.Total = 17
+	d.Punch.Total = 226
+
+	th := theme.New(true)
+	for _, tc := range []struct {
+		w, h int
+		want []string
+	}{
+		{160, 37, []string{
+			"PR throughput 76 opened · 62 merged · per day", "Review outcomes 150 reviews", "Cycle time latest wk p50 13.4h",
+			"Who reviews whom 102 active pair(s)", "First review after 65% within a day · n=73", "PR size mostly M · n=76",
+			"Comments 558 given · 551 received", "Open PRs now 17 open · oldest 95d", "Activity punch card 226 events · local time"}},
+		{120, 33, []string{
+			"PR throughput 76 opened · 62 merged", "Review outcomes 150 reviews", "Cycle time latest wk p50 13.4h",
+			"Who reviews whom 102 active pair(s)", "First review after 65% within a day", "PR size mostly M · n=76",
+			"Comments 558 given · 551 received", "Open PRs now 17 open · oldest 95d", "Activity punch card 226 events"}},
+		{100, 27, []string{
+			"PR throughput 76 opened", "Review outcomes 150 reviews", "Cycle time latest wk 13.4h",
+			"Who reviews whom 102 pair(s)", "First review after 65% in 1d", "PR size mostly M · n=76",
+			"Comments 558 given", "Open PRs now 17 open", "Activity punch card 226"}},
+		{80, 21, []string{
+			"PR throughput per day", "Review outcomes 150", "Cycle time wk 13.4h",
+			"Who reviews whom", "First review after", "PR size mostly M",
+			"Comments 558 given", "Open PRs now 17 open", "Activity punch card"}},
+	} {
+		c := NewCharts(&th, keys.Default())
+		c.SetSize(tc.w, tc.h)
+		_ = c.SetData(d)
+		got := headings(c.View())
+		got = got[len(got)-len(tc.want):] // the stat tiles are boxes too
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%dx%d headings:\n got %q\nwant %q", tc.w, tc.h, got, tc.want)
+		}
+	}
+
+	// Fullscreen gives the headline the whole line, so nothing is dropped
+	// there. The matrix draws its own title line.
+	c := NewCharts(&th, keys.Default())
+	c.SetSize(80, 21)
+	_ = c.SetData(d)
+	for key, want := range map[string]string{
+		"ttfr":   "First review after  65% within a day · n=73 ",
+		"matrix": "Who reviews whom  102 active pair(s) ",
+	} {
+		c.grid.openFull(key)
+		if got := plain(c.View()); !strings.HasPrefix(got, want) {
+			t.Errorf("fullscreen %s heading lost part of its headline:\n%s", key, got)
+		}
 	}
 }
 

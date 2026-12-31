@@ -74,13 +74,16 @@ type throughputCard struct{}
 func (throughputCard) key() string   { return "throughput" }
 func (throughputCard) title() string { return "PR throughput" }
 
-func (throughputCard) headline(ctx renderCtx, _ int) string {
+func (throughputCard) headline(ctx renderCtx, w int) string {
 	var o, m int
 	for _, b := range ctx.d.Buckets {
 		o += b.Opened
 		m += b.Merged
 	}
-	return fmt.Sprintf("%d opened · %d merged · per %s", o, m, bucketLabel(ctx.d.BucketDur))
+	opened := fmt.Sprintf("%d opened", o)
+	both := fmt.Sprintf("%s · %d merged", opened, m)
+	per := "per " + bucketLabel(ctx.d.BucketDur)
+	return fitHeadline(w, both+" · "+per, both, opened, per)
 }
 
 // bucketLabel names a throughput bucket duration for chart labels.
@@ -182,12 +185,12 @@ type outcomesCard struct{}
 func (outcomesCard) key() string   { return "outcomes" }
 func (outcomesCard) title() string { return "Review outcomes" }
 
-func (outcomesCard) headline(ctx renderCtx, _ int) string {
+func (outcomesCard) headline(ctx renderCtx, w int) string {
 	total := 0
 	for _, r := range ctx.d.Rows {
 		total += r.ReviewsGiven
 	}
-	return fmt.Sprintf("%d reviews", total)
+	return fitHeadline(w, fmt.Sprintf("%d reviews", total), strconv.Itoa(total))
 }
 
 func (o outcomesCard) reviewers(ctx renderCtx) []metrics.Row {
@@ -254,10 +257,13 @@ type cycleCard struct{}
 func (cycleCard) key() string   { return "cycle" }
 func (cycleCard) title() string { return "Cycle time" }
 
-func (cycleCard) headline(ctx renderCtx, _ int) string {
+func (cycleCard) headline(ctx renderCtx, w int) string {
 	for i := len(ctx.d.Trend) - 1; i >= 0; i-- {
 		if p := ctx.d.Trend[i]; p.Merged > 0 {
-			return "latest wk p50 " + metrics.FmtDur(p.Median)
+			// Never the value alone: the Cycle p50 tile above holds the
+			// median of the whole window, a different number.
+			v := metrics.FmtDur(p.Median)
+			return fitHeadline(w, "latest wk p50 "+v, "latest wk "+v, "wk "+v)
 		}
 	}
 	return "no merges in window"
@@ -320,7 +326,7 @@ type matrixCard struct{}
 func (matrixCard) key() string   { return "matrix" }
 func (matrixCard) title() string { return "Who reviews whom" }
 
-func (matrixCard) headline(ctx renderCtx, _ int) string {
+func (matrixCard) headline(ctx renderCtx, w int) string {
 	pairs := 0
 	for _, row := range ctx.d.Matrix.Counts {
 		for _, n := range row {
@@ -329,7 +335,7 @@ func (matrixCard) headline(ctx renderCtx, _ int) string {
 			}
 		}
 	}
-	return fmt.Sprintf("%d active pair(s)", pairs)
+	return fitHeadline(w, fmt.Sprintf("%d active pair(s)", pairs), fmt.Sprintf("%d pair(s)", pairs))
 }
 
 func (m matrixCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -464,14 +470,15 @@ type ttfrCard struct{}
 func (ttfrCard) key() string   { return "ttfr" }
 func (ttfrCard) title() string { return "First review after" }
 
-func (ttfrCard) headline(ctx renderCtx, _ int) string {
+func (ttfrCard) headline(ctx renderCtx, w int) string {
 	d := ctx.d.TTFR
 	total := d.Total()
 	if total == 0 {
 		return "no reviewed PRs"
 	}
-	within := d.Counts[0] + d.Counts[1] + d.Counts[2]
-	return fmt.Sprintf("%d%% within a day · n=%d", within*100/total, total)
+	within := (d.Counts[0] + d.Counts[1] + d.Counts[2]) * 100 / total
+	day := fmt.Sprintf("%d%% within a day", within)
+	return fitHeadline(w, fmt.Sprintf("%s · n=%d", day, total), day, fmt.Sprintf("%d%% in 1d", within))
 }
 
 func (t ttfrCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -489,7 +496,7 @@ type sizeCard struct{}
 func (sizeCard) key() string   { return "size" }
 func (sizeCard) title() string { return "PR size" }
 
-func (sizeCard) headline(ctx renderCtx, _ int) string {
+func (sizeCard) headline(ctx renderCtx, w int) string {
 	d := ctx.d.Sizes
 	if d.Total() == 0 {
 		return "no PRs opened"
@@ -500,7 +507,7 @@ func (sizeCard) headline(ctx renderCtx, _ int) string {
 			best, n = d.Labels[i], c
 		}
 	}
-	return fmt.Sprintf("mostly %s · n=%d", best, d.Total())
+	return fitHeadline(w, fmt.Sprintf("mostly %s · n=%d", best, d.Total()), "mostly "+best)
 }
 
 func (s sizeCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -553,13 +560,13 @@ type commentsCard struct{}
 func (commentsCard) key() string   { return "comments" }
 func (commentsCard) title() string { return "Comments" }
 
-func (commentsCard) headline(ctx renderCtx, _ int) string {
+func (commentsCard) headline(ctx renderCtx, w int) string {
 	var g, r int
 	for _, row := range ctx.d.Rows {
 		g += row.CommentsGiven
 		r += row.CommentsRecv
 	}
-	return fmt.Sprintf("%d given · %d received", g, r)
+	return fitHeadline(w, fmt.Sprintf("%d given · %d received", g, r), fmt.Sprintf("%d given", g))
 }
 
 func (cc commentsCard) active(ctx renderCtx) []metrics.Row {
@@ -626,7 +633,7 @@ type agingCard struct{}
 func (agingCard) key() string   { return "aging" }
 func (agingCard) title() string { return "Open PRs now" }
 
-func (agingCard) headline(ctx renderCtx, _ int) string {
+func (agingCard) headline(ctx renderCtx, w int) string {
 	a := ctx.d.Aging
 	if a.Total == 0 {
 		return "none open"
@@ -635,7 +642,8 @@ func (agingCard) headline(ctx renderCtx, _ int) string {
 	if len(a.Stalest) > 0 {
 		oldest = a.Stalest[0].AgeDays
 	}
-	return fmt.Sprintf("%d open · oldest %dd", a.Total, oldest)
+	open := fmt.Sprintf("%d open", a.Total)
+	return fitHeadline(w, fmt.Sprintf("%s · oldest %dd", open, oldest), open, strconv.Itoa(a.Total))
 }
 
 func (ac agingCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -684,11 +692,12 @@ type punchCard struct{}
 func (punchCard) key() string   { return "punch" }
 func (punchCard) title() string { return "Activity punch card" }
 
-func (punchCard) headline(ctx renderCtx, _ int) string {
+func (punchCard) headline(ctx renderCtx, w int) string {
 	if ctx.d.Punch.Total == 0 {
 		return "0 events" // no hours on screen for "local time" to explain
 	}
-	return fmt.Sprintf("%d events · local time", ctx.d.Punch.Total)
+	events := fmt.Sprintf("%d events", ctx.d.Punch.Total)
+	return fitHeadline(w, events+" · local time", events, strconv.Itoa(ctx.d.Punch.Total))
 }
 
 var punchDays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}

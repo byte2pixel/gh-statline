@@ -15,6 +15,11 @@
   80 columns the review card could read `49 this wk ▲69` for a rise of 69%.
   A headline too long for its card now drops "this wk" and, if that is not
   enough, the change on the week before.
+- Charts headlines no longer lose part of a word or a number on a narrow
+  terminal either. At 80 columns PR throughput read `76 opene`, and the punch
+  card showed `22` for 226 events. A headline too long for its card now drops
+  whole words. Where not even the shortest wording fits, the card shows its
+  title alone; fullscreen (`f`) always has the whole headline.
 - The open-PR card now shows open pull requests of any age. Before, one left
   untouched since before the backfill horizon (120 days by default) never
   reached the cache, so the oldest could be missing. Every sync now also
