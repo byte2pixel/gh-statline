@@ -20,7 +20,7 @@ go build ./...        # pure Go, no CGO, works on Windows/macOS/Linux
 go test ./...         # full suite; no network or credentials
 golangci-lint run     # v2.16.0, pinned in ci.yml; bare `go vet` is not enough
 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-gofmt -l .            # must print nothing; CI does not check this
+gofmt -l .            # must print nothing; the lint check covers it too
 go test -race ./...   # needs cgo; may not run on Windows, CI runs it
 ```
 
@@ -30,7 +30,7 @@ first two rows; fix a failure in any of the others all the same.
 | Check | What it runs |
 |---|---|
 | `test (ubuntu-latest)`, `test (macos-latest)`, `test (windows-latest)` | `go build` and `go test`; the Linux leg also measures coverage with `-coverpkg=./...` (the honest number, since the app tests drive most of the TUI pages) and uploads it to Codecov |
-| `lint` | `golangci-lint run`, errcheck included |
+| `lint` | `golangci-lint run`, with errcheck and the gofmt and goimports formatters (`.golangci.yml`) |
 | `race` | `go test -race ./...` on Linux |
 | `vuln` | `govulncheck`, which reports only vulnerabilities this code reaches |
 | SonarCloud Code Analysis | static analysis configured in SonarCloud, not in this repository |
@@ -55,7 +55,7 @@ S=$(mktemp -d)
 export STATLINE_CONFIG="$S/config.yml" STATLINE_DB="$S/cache.db"
 go run . seed    # deterministic 38-member "demo" team, 120d of history ending now
 STATLINE_DUMP=1 go test -count=1 ./internal/tui/app -run TestDumpView -v
-GITHUB_TOKEN=demo-no-sync go run .   # the TUI itself; needs a real terminal
+GH_HOST=github.com GH_TOKEN=demo-no-sync go run .   # the TUI itself; needs a real terminal
 ```
 
 - The TUI builds its GitHub client before anything else, so it needs a token
@@ -229,7 +229,8 @@ agreeing.
    `LoadDashboard`.
 3. `metrics/metrics_test.go` golden values; `metrics/repofilter_test.go` the
    filtered path; `metrics/exclusion_test.go` noise from excluded actors (and
-   `takeSnapshot` for a new entry point).
+   `takeSnapshot` for a new entry point). Anything that reads reviews also
+   gets a case in `metrics/threadreply_test.go`.
 4. `export/views.go`: a `Column` appended to `teamColumns` (so CSV positions
    hold) with a machine key and a one-line `Doc` of at most `maxDocWidth`, its
    `Cell` in `teamCells`, and the sentence in `PersonDoc`. A key rename breaks
@@ -254,7 +255,8 @@ agreeing.
 
 1. New data: a query in `metrics/charts.go` or `series.go`, a field on
    `metrics.Dashboard` filled in `LoadDashboard`, golden and repo-filter
-   tests, and noise in `exclusion_test.go`.
+   tests, and noise in `exclusion_test.go`; a card that reads reviews also
+   gets a case in `threadreply_test.go`.
 2. `tui/pages/cards.go`: a type implementing `card[renderCtx]` (`key`,
    `title`, `headline`, `body`, `export`), with an empty state.
 3. `tui/pages/charts.go`: add it to `newCardGrid` and its layout. The grid is
@@ -285,7 +287,7 @@ agreeing.
 
 1. `gh/queries.go`: the walk query **and** the overflow query for the same
    object (`prReviewsQuery`, `prCommentsQuery`), plus the node struct. Nested
-   fields raise the rate-limit cost of every page.
+   connections raise the rate-limit cost of every page.
 2. `syncer.convertPR`, a new migration, then the `db` struct and both the
    insert and `ON CONFLICT` lists in `SavePullRequests`.
 3. A fake-`Doer` test in `syncer`, and `seed/seed.go` if a view needs it.
@@ -334,10 +336,11 @@ Current as of this writing; delete an entry when you fix it.
   (`export/views.go`) and `columns()` (`tui/pages/teamstats.go`), under two
   sets of key names (the screen's keys are what `ui.sort` stores).
 - Trends has no series for closed-unmerged PRs or approval-to-merge lag.
-- No clock seam in `cmd/export.go`, `cmd/doctor.go` or
-  `tui/overlays/rangepicker.go`, and some older tests read the wall clock
-  (`cmd/export_test.go`, `tui/pages/charts_test.go`, `seed/seed_test.go`,
-  `tui/app/persist_test.go`). Don't add to either.
+- No clock seam in `cmd/export.go`, `cmd/doctor.go`, `cmd/sync.go`,
+  `cmd/seed.go` or `tui/overlays/rangepicker.go`, and some older tests read
+  the wall clock (`cmd/export_test.go`, `tui/pages/charts_test.go`,
+  `seed/seed_test.go`, `tui/app/persist_test.go`,
+  `tui/overlays/rangepicker_test.go`). Don't add to either.
 - A renamed repo never heals by itself, because sync targets come from
   config; `doctor` and the `S` view say so.
 
