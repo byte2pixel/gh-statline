@@ -69,8 +69,9 @@ GH_HOST=github.com GH_TOKEN=demo-no-sync go run .   # the TUI itself; needs a re
   after switching view, comma-separated, e.g. `PRE="w,w"`.
 - `STATLINE_DUMP_NOW` (RFC 3339) pins the clock. For before/after dumps,
   seed once and reuse one instant at or after the seeding. Keys that change
-  the window or sort are saved to the config, so restore a copy of the seeded
-  `config.yml` before a dump that sends them.
+  the window or sort are saved to the config and carry into every later
+  command, so after a dump that sends them, restore a copy of the seeded
+  `config.yml` before the next dump or export.
 - `--config` and `--db` do the same as the two variables on every command,
   and win over them. The README demo GIF is scripted in `vhs/demo.tape`.
 
