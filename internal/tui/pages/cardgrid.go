@@ -16,13 +16,14 @@ import (
 )
 
 // card is one card in a grid, drawn from the page's render context C.
-// Bodies must fit within (w, h) in the grid; fullscreen bodies may run
-// long, the viewport scrolls them. A card with nothing to draw says so in
-// its headline and returns "" as its body.
+// A headline has w cells beside the title and is cut past them. Bodies must
+// fit within (w, h) in the grid; fullscreen bodies may run long, the viewport
+// scrolls them. A card with nothing to draw says so in its headline and
+// returns "" as its body.
 type card[C any] interface {
 	key() string
 	title() string
-	headline(ctx C) string
+	headline(ctx C, w int) string
 	body(ctx C, w, h int, full bool) string
 	export(ctx C) (headers []string, rows [][]string)
 }
@@ -288,8 +289,8 @@ func (g *cardGrid[C]) viewFull(ctx C) string {
 			hint = h
 		}
 	}
-	title := lipgloss.NewStyle().Bold(true).Foreground(g.th.Primary).Render(active.title()) +
-		"  " + g.head(active.headline(ctx), true) +
+	title := lipgloss.NewStyle().Bold(true).Foreground(g.th.Primary).Render(active.title()) + "  "
+	title += g.head(active.headline(ctx, g.width-lipgloss.Width(title)), true) +
 		"   " + g.th.HelpDesc.Render(hint)
 	title = lipgloss.NewStyle().MaxWidth(g.width).Render(title)
 
@@ -345,7 +346,7 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 		titleStyle = lipgloss.NewStyle().Bold(true).Foreground(g.th.Accent)
 	}
 	title := titleStyle.Render(cd.title())
-	head := g.head(" "+cd.headline(ctx), false)
+	head := g.head(" "+cd.headline(ctx, innerW-lipgloss.Width(title)-1), false)
 	// MaxWidth/MaxHeight guard against wrapping: a wrapped title or legend
 	// line would make the card taller than budgeted and clip the footer.
 	guard := lipgloss.NewStyle().MaxWidth(innerW)

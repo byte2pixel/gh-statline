@@ -27,9 +27,9 @@ type stubCard struct {
 	lines int
 }
 
-func (s stubCard) key() string              { return s.k }
-func (s stubCard) title() string            { return "Card " + s.k }
-func (s stubCard) headline(struct{}) string { return "headline " + s.k }
+func (s stubCard) key() string                   { return s.k }
+func (s stubCard) title() string                 { return "Card " + s.k }
+func (s stubCard) headline(struct{}, int) string { return "headline " + s.k }
 func (s stubCard) body(_ struct{}, _, _ int, _ bool) string {
 	rows := make([]string, s.lines)
 	for i := range rows {

@@ -276,8 +276,8 @@ func (c *Charts) viewFullMatrix() string {
 	rowOff := min(c.mRow, max(rows-visRows, 0))
 	colOff := min(c.mCol, max(cols-visCols, 0))
 
-	title := lipgloss.NewStyle().Bold(true).Foreground(c.theme.Primary).Render(active.title()) +
-		"  " + c.theme.Header.Render(active.headline(ctx)) +
+	title := lipgloss.NewStyle().Bold(true).Foreground(c.theme.Primary).Render(active.title()) + "  "
+	title += c.theme.Header.Render(active.headline(ctx, c.grid.width-lipgloss.Width(title))) +
 		"   " + c.theme.HelpDesc.Render("esc back · j/k rows · h/l columns · y copy")
 	title = lipgloss.NewStyle().MaxWidth(c.grid.width).Render(title)
 
