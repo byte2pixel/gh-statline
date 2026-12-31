@@ -2,10 +2,13 @@ package app
 
 import (
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/byte2pixel/gh-statline/internal/db"
 	"github.com/byte2pixel/gh-statline/internal/tui/pages"
 )
 
@@ -99,4 +102,86 @@ func TestMemberPageShowsTheMemberChosenLast(t *testing.T) {
 			t.Errorf("route %d shows %q, want alice's page", m.nav.cur, m.person.Login)
 		}
 	})
+}
+
+// Bug: a member page showed the repo rows and activity line of an older
+// window than the one on screen, when the window changed while a load of the
+// page was still running.
+func TestMemberPageShowsTheWindowOnScreen(t *testing.T) {
+	window := tea.KeyPressMsg{Code: 'w', Text: "w"}
+	// alice opened PRs 1, 20 and 60 days ago and reviewed nothing, so a window
+	// of 7, 30 or 90 days holds 1, 2 or 3 PRs, each a bar of its own on the
+	// activity line.
+	for _, tc := range []struct {
+		name    string
+		open    bool  // the page is open before the presses
+		presses int   // of w: from 30 days to 90, then to 7
+		order   []int // the order the loads finish in
+		want    int
+	}{
+		{"chosen, window change", false, 1, []int{0, 1}, 3},
+		{"chosen, window change, older load last", false, 1, []int{1, 0}, 3},
+		{"chosen, two window changes, oldest load last", false, 2, []int{2, 1, 0}, 1},
+		{"open, two window changes, older load last", true, 2, []int{1, 0}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := testDeps(t)
+			prs := []db.PullRequest{{ID: "PR_2", Number: 2}, {ID: "PR_3", Number: 3}}
+			for i, daysAgo := range []int{20, 60} {
+				at := fixedNow.AddDate(0, 0, -daysAgo).Unix()
+				prs[i].RepoID, prs[i].Author, prs[i].State = deps.Targets[0].RepoID, "alice", "OPEN"
+				prs[i].CreatedAt, prs[i].UpdatedAt = at, at
+			}
+			if err := deps.Store.SavePullRequests(prs); err != nil {
+				t.Fatal(err)
+			}
+			m, load := choose(teamWithRows(t, deps), "alice")
+			loads := []tea.Cmd{load}
+			if tc.open {
+				m, loads = land(m, load), nil
+			}
+			for range tc.presses {
+				model, cmd := m.Update(window)
+				m = model.(Model)
+				loads = append(loads, cmd)
+			}
+			for _, i := range tc.order {
+				m = land(m, loads[i])
+			}
+
+			if m.nav.cur != routePerson {
+				t.Fatalf("route = %d once the loads finished, want alice's page", m.nav.cur)
+			}
+			v := stripANSI(m.person.View())
+			if row := repoRow(m, "acme/api"); row == nil || row[1] != strconv.Itoa(tc.want) {
+				t.Errorf("repo row = %v, want %d PRs opened\n%s", row, tc.want, v)
+			}
+			if bars := strings.Count(v, "█") / 4; bars != tc.want { // a bar is four lines tall
+				t.Errorf("activity line has %d bars, want %d\n%s", bars, tc.want, v)
+			}
+		})
+	}
+}
+
+// The bug this keeps out: a page that failed to load opening by itself at the
+// next window change, which reloads a page still waiting to open.
+func TestFailedLoadStopsWaitingForThePage(t *testing.T) {
+	m := teamWithRows(t, testDeps(t))
+	cache := m.deps.DB
+	broken, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken.Close()
+
+	m.deps.DB = broken
+	m, load := choose(m, "bob")
+	if m = land(m, load); m.loadErrs[srcPerson] == nil {
+		t.Fatal("the load of a closed cache reported no error")
+	}
+	m.deps.DB = cache
+	model, reload := m.Update(tea.KeyPressMsg{Code: 'w', Text: "w"})
+	if m = land(model.(Model), reload); m.nav.cur != routeTeam {
+		t.Errorf("route = %d after the window change, want the team table", m.nav.cur)
+	}
 }
