@@ -56,6 +56,13 @@ func (p *Person) SetData(login string, row metrics.Row, repos []metrics.RepoBrea
 	p.rebuild()
 }
 
+// SetRow replaces the headline alone, under the row's spelling of the login;
+// the repo table and activity line have a load of their own.
+func (p *Person) SetRow(row metrics.Row) {
+	p.Login = row.Login
+	p.row = row
+}
+
 const personSparkH = 4
 
 func (p *Person) rebuild() {

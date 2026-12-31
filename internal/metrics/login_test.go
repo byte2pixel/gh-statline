@@ -9,7 +9,7 @@ import (
 )
 
 // GitHub logins ignore case, so a roster typed with other capitals names the
-// same accounts (GHS-7's goal: no silent zeros for such an entry).
+// same accounts: such an entry must not read as silent zeros.
 
 func rowLogins(rows []Row) []string {
 	out := []string{}

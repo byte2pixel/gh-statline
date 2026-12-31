@@ -486,9 +486,9 @@ func TestMirrorBotGlobsFeedsTheViews(t *testing.T) {
 	}
 }
 
-// Stated intent: an account that changed only its capitals is one account
-// (GHS-7's goal). The metric queries compare logins exactly, so the cache
-// must hold the newest spelling everywhere.
+// Stated intent: an account that changed only its capitals is one account.
+// The metric queries compare logins exactly, so the cache must hold the newest
+// spelling everywhere.
 func TestSavePullRequestsKeepsOneSpellingPerAccount(t *testing.T) {
 	s := testStore(t)
 	repoID, err := s.UpsertRepo("acme", "api")

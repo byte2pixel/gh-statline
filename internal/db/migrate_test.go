@@ -245,9 +245,9 @@ func TestEmbeddedMigrationsHaveUniqueVersions(t *testing.T) {
 	}
 }
 
-// Stated intent: a cache written before 0004 upgrades, whatever it holds
-// (GHS-7's goal). One account under two spellings would fail the unique
-// index, and the cache with it.
+// Stated intent: a cache written before 0004 upgrades, whatever it holds.
+// One account under two spellings would fail the unique index, and the cache
+// with it.
 func TestLoginSpellingMigrationFoldsACache(t *testing.T) {
 	sqldb := bareDB(t)
 	released := map[string]string{}

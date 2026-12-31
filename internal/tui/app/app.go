@@ -588,6 +588,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case dataMsg:
 		m.loadErrs[srcData] = nil
 		m.teamStats.SetData(msg.d.Rows)
+		// The open drill-down's headline is a copy of its table row, and its
+		// own reload, the shorter one, usually lands before the table's.
+		if m.nav.cur == routePerson {
+			m.person.SetRow(m.teamStats.RowFor(m.person.Login))
+		}
 		return m, m.charts.SetData(msg.d)
 
 	case trendsMsg:
