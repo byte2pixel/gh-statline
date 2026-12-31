@@ -9,8 +9,10 @@
   columns it had are unchanged. With eight metric cards, a short terminal such
   as 80×24 draws shorter charts: one row of bars over the dates, and a
   one-line sparkline for the two new cards.
-- The fullscreen PRs opened card on Trends now writes "PRs" in the line
-  counting members with none. Before, it read "no prs opened".
+- The line counting members with none, on the fullscreen count cards of
+  Trends, now reads "1 member" for one member, "PRs merged" on the Merged card
+  and "PRs" in capitals. Before, it read "1 members", "no merged" and "no prs
+  opened".
 - Trends headlines no longer lose part of a number on a narrow terminal. At
   80 columns the review card could read `49 this wk ▲69` for a rise of 69%.
   A headline too long for its card now drops "this wk" and, if that is not

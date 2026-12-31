@@ -198,23 +198,39 @@ func TestTrendsFullscreenScrollsToLastMember(t *testing.T) {
 	}
 }
 
-// The line counting members with no activity lower-cased the whole card name,
-// so it read "no prs opened" and "no abandoned prs", a wording bug.
-func TestQuietMembersLineWritesPRs(t *testing.T) {
-	d := bigTrendData(3)
+// The line counting members with no activity was built from the card's title
+// and a fixed plural, so it read "no prs opened", "no merged" and "1 members",
+// all wording bugs.
+func TestQuietMembersLineWording(t *testing.T) {
+	d := bigTrendData(4)
+	// m00 and m02 merge nothing, so they would be quiet on the Merged card.
+	d.Members = []metrics.MemberTrend{d.Members[1], d.Members[3]}
 	zero := make([]int, metrics.TrendWeeks)
-	for _, login := range []string{"noor", "tomas"} {
-		d.Members = append(d.Members, metrics.MemberTrend{Login: login,
-			Opened: zero, Merged: zero, Reviews: zero, Comments: zero, Closed: zero})
-	}
-	tr := newTestTrends(100, 28, d)
-	for card, want := range map[string]string{
-		"opened":    "(2 members with no PRs opened)",
-		"abandoned": "(2 members with no abandoned PRs)",
+	for _, step := range []struct {
+		login string // the member who joins with no activity
+		want  map[string]string
+	}{
+		{"noor", map[string]string{
+			"opened":    "(1 member with no PRs opened)",
+			"merged":    "(1 member with no PRs merged)",
+			"reviews":   "(1 member with no reviews)",
+			"comments":  "(1 member with no comments)",
+			"abandoned": "(1 member with no abandoned PRs)",
+		}},
+		{"tomas", map[string]string{
+			"opened":    "(2 members with no PRs opened)",
+			"merged":    "(2 members with no PRs merged)",
+			"abandoned": "(2 members with no abandoned PRs)",
+		}},
 	} {
-		tr.grid.openFull(card)
-		if view := plain(tr.View()); !strings.Contains(view, want) {
-			t.Errorf("%s card is missing %q:\n%s", card, want, view)
+		d.Members = append(d.Members, metrics.MemberTrend{Login: step.login,
+			Opened: zero, Merged: zero, Reviews: zero, Comments: zero, Closed: zero})
+		tr := newTestTrends(100, 28, d)
+		for card, want := range step.want {
+			tr.grid.openFull(card)
+			if view := plain(tr.View()); !strings.Contains(view, want) {
+				t.Errorf("%s card is missing %q:\n%s", card, want, view)
+			}
 		}
 	}
 }
