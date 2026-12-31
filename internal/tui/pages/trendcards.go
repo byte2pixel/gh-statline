@@ -322,7 +322,7 @@ func memberMetricSeries(ctx trendCtx, m metrics.Mover) []float64 {
 
 func (trendMoversCard) body(ctx trendCtx, w, h int, full bool) string {
 	if len(ctx.d.Weeks) < 4 {
-		return ctx.faint().Render("movers unlock at 4 weeks of history")
+		return "" // the headline already says when movers unlock
 	}
 
 	risers, fallers := ctx.risers, ctx.fallers
