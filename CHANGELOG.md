@@ -19,6 +19,8 @@
   showing, computed over weeks that repository had no data for. The repo
   filter (`R`) now uses the picked repositories' own coverage, and the date
   `S` and `doctor` print is the team's shallowest.
+- With a single week of history, the trends page and its export now say
+  `1 week`. Before, they said `1 weeks`.
 
 ## v0.5.0 (2026-11-01)
 
