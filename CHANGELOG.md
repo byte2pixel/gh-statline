@@ -7,7 +7,8 @@
   members whose abandoned count rose or fell. The trends export gains the
   columns `prs_closed_unmerged` and `approval_to_merge_p50_seconds`; the
   columns it had are unchanged. With eight metric cards, a short terminal such
-  as 80×24 draws them as one-line sparklines instead of column charts.
+  as 80×24 draws shorter charts: one row of bars over the dates, and a
+  one-line sparkline for the two new cards.
 - The open-PR card now shows open pull requests of any age. Before, one left
   untouched since before the backfill horizon (120 days by default) never
   reached the cache, so the oldest could be missing. Every sync now also

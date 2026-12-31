@@ -284,7 +284,8 @@ scratch profile, or the seeded demo team, away from your real config.
   approval-to-merge wait go to the week of the merge, an abandoned PR to the
   week it was closed, and time to first review to the week the PR was opened.
   Movers rank abandoned PRs like the other counts, once a member has four in
-  one of the two four-week halves it compares.
+  one of the two halves it compares: four weeks each, or shorter while there
+  are fewer than eight weeks of history.
 - A roster login names its GitHub account in any capitals, as GitHub itself
   reads it; the views show GitHub's spelling once the cache has it.
 - Hidden members and bots are excluded as actors from every number,

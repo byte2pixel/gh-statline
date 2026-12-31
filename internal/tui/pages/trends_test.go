@@ -67,10 +67,17 @@ func newTestTrends(w, h int, d metrics.TrendData) *Trends {
 func TestTrendsGridFitsExactly(t *testing.T) {
 	titles := []string{"PRs opened", "Merged", "Reviews", "Comments", "Cycle p50", "TTFR p50",
 		"Abandoned PRs", "Appr→merge p50", "Movers"}
-	for _, tc := range []struct{ w, h int }{
-		{80, 21}, {100, 25}, {120, 35}, {80, 13}, {80, 17}, {60, 20}, {80, 10},
+	// axes counts the cards with room for a chart over its date line: a card
+	// of five lines or more.
+	for _, tc := range []struct{ w, h, axes int }{
+		{80, 21, 6}, {100, 25, 8}, {120, 35, 8}, {80, 13, 0}, {80, 17, 0}, {60, 20, 3}, {80, 10, 0},
 	} {
-		view := newTestTrends(tc.w, tc.h, bigTrendData(40)).View()
+		data := bigTrendData(40)
+		view := newTestTrends(tc.w, tc.h, data).View()
+		axis := regexp.MustCompile(data.Weeks[0].Format("Jan 2") + ` +now`)
+		if got := len(axis.FindAllString(plain(view), -1)); got != tc.axes {
+			t.Errorf("%dx%d: %d date axes, want %d", tc.w, tc.h, got, tc.axes)
+		}
 		if got := lipgloss.Height(view); got > tc.h {
 			t.Errorf("(%d×%d): view is %d lines tall, budget %d", tc.w, tc.h, got, tc.h)
 		}
@@ -120,7 +127,7 @@ func TestTrendsFullscreenScrollsToLastMember(t *testing.T) {
 }
 
 // The movers card takes the whole bottom row; focus moves through it and
-// back up to the middle card.
+// back up to the right-hand card of the two above.
 func TestTrendsNavigationMoversRow(t *testing.T) {
 	tr := newTestTrends(100, 28, bigTrendData(5))
 	for _, step := range []struct {
@@ -304,6 +311,10 @@ func TestTrendsMoversUnlockMessageShowsOnce(t *testing.T) {
 func TestAbandonedRiseReadsAsBadNews(t *testing.T) {
 	d := bigTrendData(0)
 	d.Team.Closed = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3}
+	zero := make([]int, 12)
+	// One abandoned in the prior four weeks, four in the recent four.
+	d.Members = []metrics.MemberTrend{{Login: "bail", Opened: zero, Merged: zero, Reviews: zero, Comments: zero,
+		Closed: []int{0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1}}}
 	tr := newTestTrends(120, 40, d)
 	ctx := tr.ctx()
 
@@ -323,5 +334,19 @@ func TestAbandonedRiseReadsAsBadNews(t *testing.T) {
 		if line := moverLine(ctx, c.m, 6, false); !strings.HasPrefix(line, c.want.Render(c.m.Arrow())) {
 			t.Errorf("%s %s: arrow has the wrong colour: %q", c.m.Metric, c.m.ChangeLabel(), line)
 		}
+	}
+
+	// Fullscreen: the headings say which way, and leave good or bad to the rows.
+	full := trendMoversCard{}.body(ctx, 100, 30, true)
+	for _, heading := range []string{"▲ Risers", "▼ Fallers"} {
+		if !strings.Contains(full, ctx.label().Render(heading)) {
+			t.Errorf("%q is not in the neutral label style:\n%q", heading, full)
+		}
+	}
+	card := trendCountCard{k: "abandoned", name: "Abandoned PRs", slot: 6, metric: metrics.MetricClosed}
+	rows := card.memberRows(ctx, 100, 4, ctx.mark(card.slot))
+	rose := lipgloss.NewStyle().Foreground(ctx.th.Bad).Render("▲300%")
+	if len(rows) != 1 || !strings.Contains(rows[0], rose) {
+		t.Errorf("per-member change = %q, want the rise in the bad colour", rows)
 	}
 }

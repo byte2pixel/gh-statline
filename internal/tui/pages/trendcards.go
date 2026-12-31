@@ -42,7 +42,7 @@ func trendChart(ctx trendCtx, vals []float64, w, h int, mark lipgloss.Style) []s
 			max = v
 		}
 	}
-	if h <= 2 {
+	if h < 2 {
 		return []string{components.Sparkrow(vals, max, mark, ctx.faint())}
 	}
 	chartW := min(w, 3*len(vals)) // cap column width at 2+gap so bars stay dense
@@ -351,14 +351,14 @@ func (trendMoversCard) body(ctx trendCtx, w, h int, full bool) string {
 	}
 
 	if full {
-		lines := []string{ctx.good().Render("▲ Risers")}
+		lines := []string{ctx.label().Render("▲ Risers")}
 		for _, m := range risers {
 			lines = append(lines, moverLine(ctx, m, loginW, true))
 		}
 		if len(risers) == 0 {
 			lines = append(lines, ctx.faint().Render("none"))
 		}
-		lines = append(lines, "", ctx.bad().Render("▼ Fallers"))
+		lines = append(lines, "", ctx.label().Render("▼ Fallers"))
 		for _, m := range fallers {
 			lines = append(lines, moverLine(ctx, m, loginW, true))
 		}

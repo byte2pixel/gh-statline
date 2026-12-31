@@ -41,7 +41,7 @@ func (s styleCtx) good() lipgloss.Style  { return lipgloss.NewStyle().Foreground
 func (s styleCtx) bad() lipgloss.Style   { return lipgloss.NewStyle().Foreground(s.th.Bad) }
 
 // mark styles a series slot: the four fixed series roles, then the chrome
-// colors for anything past them (the trend latency cards).
+// colors for anything past them (the trend cards from the fifth on).
 func (s styleCtx) mark(slot int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(s.markColor(slot))
 }
@@ -254,7 +254,8 @@ func (g *cardGrid[C]) moveCol(delta int) {
 
 // moveRow moves the focus to the row above or below, landing on the card
 // under the center of the current one: the same column between equal
-// rows, the middle card above a full-width one.
+// rows. Above a full-width one that is the middle card, or the right-hand
+// card of two.
 func (g *cardGrid[C]) moveRow(delta int) {
 	row, col := g.position(g.focus)
 	next := row + delta

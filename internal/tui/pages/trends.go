@@ -140,9 +140,9 @@ func (t *Trends) gridGeometry() (rowHs []int, ok bool) {
 	if avail >= 4*moversH {
 		return splitRows(avail, 4), true
 	}
-	// Short of four full rows, the metric rows shrink to a sparkline (four
-	// lines) before the movers row loses any of its own; at three lines a
-	// box shows its heading alone.
+	// Short of four full rows, the metric rows shrink before the movers row
+	// loses any of its own: five lines hold a row of bars over the date axis,
+	// four a sparkline, three the heading alone.
 	movers := min(max(avail-3*4, 3), moversH)
 	return append(splitRows(avail-movers, 3), movers), true
 }
