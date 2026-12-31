@@ -529,9 +529,8 @@ func TeamMedians(dbh *sql.DB, f Filter, w Window) (cycle, ttfr, apprMerge time.D
 func CoverageFloor(dbh *sql.DB, f Filter) (floor int64, ok bool) {
 	var total, covered int
 	var latest sql.NullInt64
-	// The last condition is repoScope's on tr.repo_id, written out so the
-	// statement is one literal: code scanning (go:S2077) rejects SQL with
-	// anything joined into it.
+	// The last condition is repoScope's on tr.repo_id, written out because
+	// repoScope names pull_requests p, which this query never reads.
 	err := dbh.QueryRow(`
 		SELECT COUNT(*), COUNT(ss.backfill_until), MAX(ss.backfill_until)
 		FROM team_repos tr
