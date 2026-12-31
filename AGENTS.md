@@ -116,7 +116,12 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   1h overlap, and stops at watermark-or-backfill-horizon. A multi-page walk
   is verified against a post-walk probe of the list head and re-walked if the
   list moved underneath it (`maxWalkAttempts`; the last attempt commits
-  anyway). So PRs untouched since before the horizon are invisible.
+  anyway). So merged and closed PRs untouched since before the horizon are
+  invisible.
+- **Open PRs are cached at any age.** After the walk commits, `syncOpen`
+  lists every open PR and fetches by id those the cache does not hold as
+  open. It moves neither the watermark nor `backfill_until`, and its failure
+  marks the repo failing while the walk's bookkeeping stands.
 - **Coverage honesty.** `CoverageFloor` gates the tile deltas and trends
   length so we never show numbers the cache can't back: it is the latest
   `backfill_until` among the repos in scope (the team's, narrowed by the repo
@@ -313,8 +318,9 @@ agreeing.
 
 ### A GitHub (GraphQL) field
 
-1. `gh/queries.go`: the walk query **and** the overflow query for the same
-   object (`prReviewsQuery`, `prCommentsQuery`), plus the node struct. Nested
+1. `gh/queries.go`: `prFields` (the walk query and the open-PR lookup by id
+   both select it) **and** the overflow query for the same object
+   (`prReviewsQuery`, `prCommentsQuery`), plus the node struct. Nested
    connections raise the rate-limit cost of every page.
 2. `syncer.convertPR`, a new migration, then the `db` struct and both the
    insert and `ON CONFLICT` lists in `SavePullRequests`.
@@ -354,8 +360,6 @@ agreeing.
 
 Current as of this writing; delete an entry when you fix it.
 
-- The open-PR card cannot show PRs untouched since before the backfill
-  horizon, and does not say so.
 - Trends has no series for closed-unmerged PRs or approval-to-merge lag.
 - No clock seam in `cmd/sync.go` or `cmd/seed.go`. Don't add to them.
 - A renamed repo never heals by itself, because sync targets come from

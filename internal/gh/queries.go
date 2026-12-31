@@ -32,14 +32,9 @@ type RateLimit struct {
 	ResetAt   time.Time `json:"resetAt"`
 }
 
-const prPageQuery = `
-query PRPage($owner: String!, $name: String!, $cursor: String, $pageSize: Int!) {
-  rateLimit { cost remaining resetAt }
-  repository(owner: $owner, name: $name) {
-    pullRequests(first: $pageSize, orderBy: {field: UPDATED_AT, direction: DESC}, after: $cursor) {
-      totalCount
-      pageInfo { hasNextPage endCursor }
-      nodes {
+// prFields is what a PRNode decodes: the walk's pages and the lookup by id
+// select the same, or one of them would store a PR with parts missing.
+const prFields = `
         id number title state isDraft
         author { login __typename }
         createdAt updatedAt mergedAt closedAt
@@ -57,7 +52,16 @@ query PRPage($owner: String!, $name: String!, $cursor: String, $pageSize: Int!) 
           pageInfo { hasNextPage endCursor }
           nodes { id author { login __typename } createdAt }
         }
-      }
+`
+
+const prPageQuery = `
+query PRPage($owner: String!, $name: String!, $cursor: String, $pageSize: Int!) {
+  rateLimit { cost remaining resetAt }
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: $pageSize, orderBy: {field: UPDATED_AT, direction: DESC}, after: $cursor) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes {` + prFields + `      }
     }
   }
 }`
@@ -497,7 +501,7 @@ func FetchReviewFacts(ctx context.Context, doer Doer, ids []string) ([]ReviewFac
 }
 
 // FetchAllReviews pages a single PR's remaining reviews starting after
-// cursor. Used when the main walk's nested first:50 overflowed.
+// cursor. Used when the nested first:50 selected with a PR overflowed.
 func FetchAllReviews(ctx context.Context, doer Doer, prID, cursor string) ([]ReviewNode, RateLimit, error) {
 	var all []ReviewNode
 	var rl RateLimit
@@ -643,4 +647,82 @@ func FetchPRProbe(ctx context.Context, doer Doer, owner, name string) (*PRProbe,
 		probe.FirstUpdated = nodes[0].UpdatedAt
 	}
 	return probe, nil
+}
+
+// Ids only, at the API's page maximum: the listing runs on every sync and
+// costs about one rate-limit point per hundred open PRs.
+const openPRsQuery = `
+query OpenPRs($owner: String!, $name: String!, $cursor: String) {
+  rateLimit { cost remaining resetAt }
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: ASC}, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id }
+    }
+  }
+}`
+
+// OpenPRPage is one page of a repo's open PRs, oldest first.
+type OpenPRPage struct {
+	RateLimit   RateLimit
+	HasNextPage bool
+	EndCursor   string
+	IDs         []string
+}
+
+// FetchOpenPRIDs lists the node ids of a repo's open PRs, of any age.
+func FetchOpenPRIDs(ctx context.Context, doer Doer, owner, name, cursor string) (*OpenPRPage, error) {
+	var resp struct {
+		RateLimit  RateLimit `json:"rateLimit"`
+		Repository struct {
+			PullRequests struct {
+				PageInfo PageInfo `json:"pageInfo"`
+				Nodes    []struct {
+					ID string `json:"id"`
+				} `json:"nodes"`
+			} `json:"pullRequests"`
+		} `json:"repository"`
+	}
+	vars := withCursor(map[string]interface{}{"owner": owner, "name": name}, cursor)
+	if err := doer.DoWithContext(ctx, openPRsQuery, vars, &resp); err != nil {
+		return nil, err
+	}
+	conn := resp.Repository.PullRequests
+	page := &OpenPRPage{
+		RateLimit:   resp.RateLimit,
+		HasNextPage: conn.PageInfo.HasNextPage,
+		EndCursor:   conn.PageInfo.EndCursor,
+		IDs:         make([]string, 0, len(conn.Nodes)),
+	}
+	for _, n := range conn.Nodes {
+		page.IDs = append(page.IDs, n.ID)
+	}
+	return page, nil
+}
+
+const prsByIDQuery = `
+query PRsByID($ids: [ID!]!) {
+  rateLimit { cost remaining resetAt }
+  nodes(ids: $ids) {
+    ... on PullRequest {` + prFields + `    }
+  }
+}`
+
+// FetchPRsByID fetches the named PRs as a walk page would, at most a hundred
+// ids in one request. An id the API no longer resolves to a node is left out.
+func FetchPRsByID(ctx context.Context, doer Doer, ids []string) ([]PRNode, RateLimit, error) {
+	var resp struct {
+		RateLimit RateLimit `json:"rateLimit"`
+		Nodes     []*PRNode `json:"nodes"`
+	}
+	if err := doer.DoWithContext(ctx, prsByIDQuery, map[string]interface{}{"ids": ids}, &resp); err != nil {
+		return nil, RateLimit{}, err
+	}
+	out := make([]PRNode, 0, len(resp.Nodes))
+	for _, n := range resp.Nodes {
+		if n != nil && n.ID != "" {
+			out = append(out, *n)
+		}
+	}
+	return out, resp.RateLimit, nil
 }

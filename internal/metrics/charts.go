@@ -292,8 +292,7 @@ type StalePR struct {
 }
 
 // Aging describes currently-open non-draft PRs. It is a "right now" view —
-// no window — and covers only PRs present in the cache (the incremental walk
-// cannot see PRs untouched since before the backfill horizon).
+// no window — so it relies on sync caching open PRs of any age.
 type Aging struct {
 	Buckets Dist
 	Total   int

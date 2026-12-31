@@ -221,10 +221,10 @@ from the file, so a config written by an older version keeps its old list.
 Add new globs by hand.
 
 `sync` tunes the GitHub walk: `backfill_days` is how far back a fresh cache
-reaches, `page_size` is PRs per request (1–100), and `concurrency` is how
-many repos sync in parallel, capped at 10. GitHub's secondary rate limits
-trigger on concurrent requests from one token, so more workers than that
-earn a block, not a faster sync.
+reaches (open PRs are fetched at any age), `page_size` is PRs per request
+(1–100), and `concurrency` is how many repos sync in parallel, capped at 10.
+GitHub's secondary rate limits trigger on concurrent requests from one token,
+so more workers than that earn a block, not a faster sync.
 
 Statline remembers how you left it: switching teams (`t`) updates
 `default_team`, changing the time window (`w`) or the sort column
@@ -298,7 +298,11 @@ scratch profile, or the seeded demo team, away from your real config.
   "when can I retry" rather than "when did this happen".
 - The `updatedAt`-ordered incremental walk cannot see PRs untouched since
   before the backfill horizon (default 120 days) — deepen with
-  `sync --backfill N`. Fetched data is never deleted, so local coverage
+  `sync --backfill N`. Open PRs are the exception: every sync also lists them
+  and fetches any the cache is missing, so the open-PR card shows them at any
+  age. One that old also counts in a custom range reaching back past what
+  the cache covers, where the numbers are partial either way.
+  Fetched data is never deleted, so local coverage
   grows the longer you use statline; the tile deltas turn on per window
   once the cache provably covers the previous period.
 - Coverage is only as deep as the shallowest repo in view: the team's

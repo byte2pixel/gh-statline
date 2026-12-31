@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The open-PR card now shows open pull requests of any age. Before, one left
+  untouched since before the backfill horizon (120 days by default) never
+  reached the cache, so the oldest could be missing. Every sync now also
+  lists each repository's open PRs and fetches the ones the cache does not
+  have; the first sync after upgrading takes longer where there are many.
+  Those PRs also count in a custom date range reaching back past what the
+  cache covers.
 - A roster login typed with other capitals than GitHub's (`Alice` for
   `alice`) now shows that member's numbers. Before, it showed zeros with no
   warning. The cache upgrades on first start; an older statline cannot open

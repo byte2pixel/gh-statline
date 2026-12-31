@@ -56,6 +56,8 @@ func (d *pagedDoer) DoWithContext(_ context.Context, query string, vars map[stri
 
 	var payload string
 	switch {
+	case strings.Contains(query, "OpenPRs"):
+		payload = openList("PR_A")
 	case strings.Contains(query, "PRProbe"):
 		// Verify probe: matches page 1's first node and totalCount → clean.
 		payload = fmt.Sprintf(`{
@@ -152,8 +154,8 @@ func TestSyncIdempotentAndWatermarked(t *testing.T) {
 		t.Fatalf("reviews = %d, want 2 (overflow follow-up)", reviews)
 	}
 	firstCalls := doer.calls.Load()
-	if firstCalls != 4 { // page1 + overflow + page2 + clean verify probe
-		t.Fatalf("calls = %d, want 4", firstCalls)
+	if firstCalls != 5 { // page1 + overflow + page2 + clean verify probe + open listing
+		t.Fatalf("calls = %d, want 5", firstCalls)
 	}
 
 	st, err := store.GetSyncState(target.RepoID)
@@ -175,8 +177,8 @@ func TestSyncIdempotentAndWatermarked(t *testing.T) {
 		t.Fatalf("after re-sync PRs/reviews = %d/%d, want 2/2", prs, reviews)
 	}
 	secondCalls := doer.calls.Load() - firstCalls
-	if secondCalls != 4 { // page1 + overflow + page2 (finds the stop) + probe
-		t.Fatalf("second run calls = %d, want 4", secondCalls)
+	if secondCalls != 5 { // page1 + overflow + page2 (finds the stop) + probe + open listing
+		t.Fatalf("second run calls = %d, want 5", secondCalls)
 	}
 }
 
@@ -184,7 +186,10 @@ func TestSyncIdempotentAndWatermarked(t *testing.T) {
 // 100 days old, to exercise the backfill horizon.
 type deepDoer struct{ now time.Time }
 
-func (d *deepDoer) DoWithContext(_ context.Context, _ string, _ map[string]interface{}, resp interface{}) error {
+func (d *deepDoer) DoWithContext(_ context.Context, query string, _ map[string]interface{}, resp interface{}) error {
+	if strings.Contains(query, "OpenPRs") {
+		return json.Unmarshal([]byte(openList("PR_NEW")), resp)
+	}
 	iso := func(daysAgo int) string { return d.now.AddDate(0, 0, -daysAgo).Format(time.RFC3339) }
 	empty := `{"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": ""}, "nodes": []}`
 	payload := fmt.Sprintf(`{
@@ -331,6 +336,9 @@ type mutationDoer struct {
 func (d *mutationDoer) DoWithContext(_ context.Context, query string, _ map[string]interface{}, resp interface{}) error {
 	iso := func(hoursAgo int) string { return d.now.Add(-time.Duration(hoursAgo) * time.Hour).Format(time.RFC3339) }
 
+	if strings.Contains(query, "OpenPRs") {
+		return json.Unmarshal([]byte(openList("PR_4", "PR_3", "PR_2", "PR_1")), resp)
+	}
 	var payload string
 	if strings.Contains(query, "PRProbe") {
 		d.probes.Add(1)
@@ -418,6 +426,9 @@ type soloDoer struct {
 
 func (d *soloDoer) DoWithContext(_ context.Context, query string, _ map[string]interface{}, resp interface{}) error {
 	iso := func(hoursAgo int) string { return d.now.Add(-time.Duration(hoursAgo) * time.Hour).Format(time.RFC3339) }
+	if strings.Contains(query, "OpenPRs") {
+		return json.Unmarshal([]byte(openList("PR_S")), resp)
+	}
 	var payload string
 	if strings.Contains(query, "PRProbe") {
 		d.probes.Add(1)
@@ -467,6 +478,8 @@ func (d *alwaysDirtyDoer) DoWithContext(_ context.Context, query string, vars ma
 	iso := func(hoursAgo int) string { return d.now.Add(-time.Duration(hoursAgo) * time.Hour).Format(time.RFC3339) }
 	var payload string
 	switch {
+	case strings.Contains(query, "OpenPRs"):
+		payload = openList("PR_Y", "PR_X")
 	case strings.Contains(query, "PRProbe"):
 		d.probes.Add(1)
 		payload = fmt.Sprintf(`{%s, "repository": {"pullRequests": {"totalCount": 99, "nodes": [
