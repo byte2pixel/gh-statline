@@ -21,6 +21,10 @@
   Before, the page opened whenever its load finished, so two quick presses of
   `esc` from the sync status view, or a window change and then `esc`, could
   reopen it, and choosing two members in quick succession could show the first.
+- A member's page opened just before a window change now shows the new window
+  throughout. Before, its repository rows and activity line could stay on the
+  old window, under a headline for the new one, until the next reload. A repo
+  filter change or a sync finishing while the page loads is covered too.
 - Released macOS binaries now need macOS 13 or later: statline is built with
   Go 1.27, which dropped macOS 12.
 - Coverage now follows the shallowest repository in view, not the deepest.

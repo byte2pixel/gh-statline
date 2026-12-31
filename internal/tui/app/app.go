@@ -124,6 +124,10 @@ type Model struct {
 	// cache-local and belong to the active team, so a team switch drops
 	// them and nothing writes them to config.
 	repoIDs []int64
+	// personLoad numbers the loads of member pages. Only the newest counts: an
+	// older one may land after it, with the numbers of a window, repo filter or
+	// cache state that is gone.
+	personLoad int
 
 	width, height int
 	// themeLocked records that ui.theme named a palette, so a terminal
@@ -230,8 +234,10 @@ type dataErrMsg struct {
 type trendsMsg struct{ data metrics.TrendData }
 type syncHealthMsg struct{ rep doctor.Report }
 type personMsg struct {
+	load  int // the Model.personLoad it was started as
 	login string
 	data  metrics.PersonData
+	err   error
 }
 type syncEvMsg struct {
 	ev syncer.Event
@@ -306,14 +312,12 @@ func (m *Model) openPerson(login string) tea.Cmd {
 
 // loadPerson reads the numbers of a member's page. By itself it refreshes
 // the page and never opens it.
-func (m Model) loadPerson(login string) tea.Cmd {
-	dbh, filter, w := m.deps.DB, m.filter(), m.window
+func (m *Model) loadPerson(login string) tea.Cmd {
+	m.personLoad++
+	dbh, filter, w, load := m.deps.DB, m.filter(), m.window, m.personLoad
 	return func() tea.Msg {
 		d, err := metrics.LoadPerson(dbh, filter, w, login)
-		if err != nil {
-			return dataErrMsg{src: srcPerson, err: err}
-		}
-		return personMsg{login: login, data: d}
+		return personMsg{load: load, login: login, data: d, err: err}
 	}
 }
 
@@ -615,10 +619,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case personMsg:
-		m.loadErrs[srcPerson] = nil
-		// Only the load of the member asked for last opens the page. Any other
-		// is a reload, which may land after the user left the page or opened
-		// another member's.
+		if msg.load != m.personLoad {
+			return m, nil
+		}
+		m.loadErrs[srcPerson] = msg.err
+		if msg.err != nil {
+			// Still waiting, the page would open by itself at the next reload.
+			m.nav.opening = ""
+			return m, nil
+		}
+		// Only the load of a member the user still waits for opens the page.
+		// Any other is a reload, or belongs to a page left before it opened.
 		switch {
 		case m.nav.opening != "" && msg.login == m.nav.opening:
 			m.nav.to(routePerson)
@@ -940,13 +951,18 @@ func (m *Model) leaveSyncStatus() tea.Cmd {
 	return nil
 }
 
-// reloadAll refreshes the data behind whichever views are live. Trends is
-// deliberately not included: its weekly series ignores the time window, so
-// only sync completion and team switches issue loadTrends.
-func (m Model) reloadAll() tea.Cmd {
+// reloadAll refreshes the data behind whichever views are live, a member page
+// still waiting to open included. Trends is deliberately not: its weekly
+// series ignores the time window, so only sync completion and team switches
+// issue loadTrends.
+func (m *Model) reloadAll() tea.Cmd {
 	cmds := []tea.Cmd{m.loadData()}
-	if m.nav.cur == routePerson && m.person.Login != "" {
-		cmds = append(cmds, m.loadPerson(m.person.Login))
+	login := m.nav.opening
+	if login == "" && m.nav.cur == routePerson {
+		login = m.person.Login
+	}
+	if login != "" {
+		cmds = append(cmds, m.loadPerson(login))
 	}
 	return tea.Batch(cmds...)
 }
