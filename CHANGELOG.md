@@ -28,6 +28,14 @@
   `S` and `doctor` print is the team's shallowest.
 - With a single week of history, the trends page and its export now say
   `1 week`. Before, they said `1 weeks`.
+- A repository left unsynced for longer than `backfill_days` (120 by default)
+  now catches up on the whole pause. Before, the next sync stopped at
+  `backfill_days`: PRs last updated between the old sync and that point were
+  never fetched, or stayed open in the cache after they had merged or closed,
+  while the coverage date still included those days. The first sync after
+  such a pause takes longer. A cache that already has such a gap keeps it;
+  `sync --backfill N`, with N reaching back past the date `doctor` prints for
+  that repository, fetches it.
 
 ## v0.5.0 (2026-11-01)
 
