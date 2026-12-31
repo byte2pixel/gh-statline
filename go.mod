@@ -1,6 +1,6 @@
 module github.com/byte2pixel/gh-statline
 
-go 1.26.12
+go 1.27.5
 
 require (
 	charm.land/bubbles/v2 v2.2.1
