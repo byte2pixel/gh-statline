@@ -76,11 +76,18 @@ func (ix *index) addGo(t *testing.T, p string) {
 			if err != nil {
 				break
 			}
-			// A test's messages quote the names it checks, which would keep
-			// a removed one alive, so from tests only a literal that is one
-			// word counts: a view name, an environment variable.
-			if words := wordRE.FindAllString(s, -1); !isTest || len(words) == 1 && words[0] == s {
-				for _, w := range words {
+			// Messages and lists quote Go names, which would keep a removed
+			// one alive. So a mixed-case word counts only from a multi-line
+			// document, where the GraphQL field names are, and a test adds
+			// only a literal that is one word in a single case: a view name,
+			// an environment variable.
+			words := wordRE.FindAllString(s, -1)
+			if isTest && (len(words) != 1 || words[0] != s) {
+				break
+			}
+			document := !isTest && strings.Contains(s, "\n")
+			for _, w := range words {
+				if document || w == strings.ToLower(w) || w == strings.ToUpper(w) {
 					ix.words[w] = true
 				}
 			}
