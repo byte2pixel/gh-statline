@@ -8,12 +8,12 @@ import (
 // The rule for every query in this package: a query never spells out a bot
 // or hidden-member predicate, and never appends a positional argument.
 // Exclusion lives in the database as two views fed by the config mirror
-// (migration 0002): visible_members(team_id, login) is the roster minus
-// hidden members and bots, spelled as the cache spells each account,
-// bot_actors(login) is every known login typed Bot by GitHub or matching an
-// exclude_bots glob. A query scopes an actor
-// column with visibleMember or notBot, scopes rows to the team with
-// teamRepos, honours the repo picker with repoScope, and binds namedArgs.
+// (migrations 0002 and 0004): visible_members(team_id, login) is the roster
+// minus hidden members and bots, spelled as the cache spells each account,
+// and bot_actors(login) is every known login typed Bot by GitHub or matching
+// an exclude_bots glob. A query scopes an actor column with visibleMember or
+// notBot, scopes rows to the team with teamRepos, honours the repo picker
+// with repoScope, and binds namedArgs.
 // Adding a metric means writing the SELECT and nothing about exclusion.
 //
 // Every statement receives the same four named parameters whether or not

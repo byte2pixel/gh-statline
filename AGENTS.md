@@ -130,13 +130,17 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
 
 ### Who counts (one rule, in the database)
 
-- **Exclusion is read-time policy**: synced data stays complete. The views
-  in `db/migrations/0002_exclusion_views.sql` define it: `bot_actors` (typed
-  Bot by GitHub, or matching an `exclude_bots` glob) and
+- **Exclusion is read-time policy**: synced data stays complete. Two views
+  define it: `bot_actors` (typed Bot by GitHub, or matching an `exclude_bots`
+  glob; `db/migrations/0002_exclusion_views.sql`) and
   `visible_members(team_id, login)` (the roster minus hidden members and
-  bots). `Store.MirrorBotGlobs` feeds the globs in; `config.SQLGlobs`
-  translates them, pinned against `config.BotMatcher` by
-  `config/sqlglob_test.go`.
+  bots; `db/migrations/0004_login_spelling.sql`). `Store.MirrorBotGlobs`
+  feeds the globs in; `config.SQLGlobs` translates them, pinned against
+  `config.BotMatcher` by `config/sqlglob_test.go`.
+- **A roster login matches its account in any capitals.** The cache holds one
+  spelling per account (`SavePullRequests` renames the older rows) and
+  `visible_members` answers in it, so queries compare logins exactly. Code
+  that compares a configured login with a query's login ignores case.
 - **Hidden members and bots are excluded as actors** from every number.
   Activity *towards* a visible member still counts: a hidden teammate's
   comment on your PR, first review of it or approval of it.
@@ -155,9 +159,10 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   `repoScope()`.
 - Bind `namedArgs(f, w)` (`:team`, `:start`, `:end`, `:repos`); a statement
   omits what it does not need. No statement here takes a positional `?`.
-- The person queries (`PersonRepos`, `PersonActivity`) add `:login` and do
-  **not** apply `visibleMember`: they trust the caller to pass a login that
-  `TeamStats` returned. A new caller must do the same.
+- The person queries (`PersonRepos`, `PersonActivity`) add `:login` and scope
+  their actor column with `oneMember(col)`, which matches it in any capitals
+  and applies `visibleMember`: a hidden member, a bot or a login off the
+  roster gets no rows, whoever calls.
 - **Prefilter trap**: a query that counts by several timestamps first
   narrows rows with `WHERE (p.created_at >= :start OR ...)`. A count keyed on
   another timestamp must extend that clause, or rows created before the
@@ -339,10 +344,6 @@ agreeing.
 
 Current as of this writing; delete an entry when you fix it.
 
-- Roster logins are matched exactly, so a login configured with different
-  capitals from GitHub's shows zeros without a warning.
-- The person queries rely on their caller for visibility (see "Writing a
-  metric query").
 - The open-PR card cannot show PRs untouched since before the backfill
   horizon, and does not say so.
 - A team column is declared in three places: `teamColumns` and `teamCells`
