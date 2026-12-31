@@ -271,7 +271,7 @@ func (c cycleCard) body(ctx renderCtx, w, h int, full bool) string {
 		}
 	}
 	if max == 0 {
-		return ctx.th.HelpDesc.Render("no merges in this window")
+		return "" // the headline already says there were no merges
 	}
 	labelW := 5 // "01/02"
 	valueW := 6

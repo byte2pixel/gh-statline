@@ -453,6 +453,35 @@ func TestGridNavigationThreeColumns(t *testing.T) {
 	}
 }
 
+// With no merges in the window the cycle time card read "no merges in window"
+// in its heading and "no merges in this window" in its body, a wording bug.
+// The message has to stay, since it is all the card shows then.
+func TestCycleCardNoMergesMessageShowsOnce(t *testing.T) {
+	const msg = "no merges in"
+	th := theme.New(true)
+	c := NewCharts(&th, keys.Default())
+	c.SetSize(120, 35)
+	d := bigChartData(3)
+	for i := range d.Buckets {
+		d.Buckets[i].Merged = 0
+	}
+	for i := range d.Rows {
+		d.Rows[i].PRsMerged = 0
+	}
+	// The weeks stay in the trend, as metrics.CycleTrend returns them.
+	for i := range d.Trend {
+		d.Trend[i].Median, d.Trend[i].Merged = 0, 0
+	}
+	_ = c.SetData(d)
+	if view := plain(c.View()); strings.Count(view, msg) != 1 {
+		t.Errorf("grid shows %q %d times, want once:\n%s", msg, strings.Count(view, msg), view)
+	}
+	c.grid.openFull("cycle")
+	if view := plain(c.View()); strings.Count(view, msg) != 1 {
+		t.Errorf("fullscreen shows %q %d times, want once:\n%s", msg, strings.Count(view, msg), view)
+	}
+}
+
 // press builds the key message the app hands a page for a typed key.
 func press(k string) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: rune(k[0]), Text: k}
