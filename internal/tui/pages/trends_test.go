@@ -99,6 +99,78 @@ func TestTrendsGridFitsExactly(t *testing.T) {
 	}
 }
 
+// headings returns the first text line of every card in a grid view, in
+// reading order.
+func headings(view string) []string {
+	var out []string
+	top := false
+	for _, line := range strings.Split(plain(view), "\n") {
+		if top {
+			for _, cell := range strings.Split(strings.Trim(line, "│ "), "││") {
+				out = append(out, strings.TrimSpace(cell))
+			}
+		}
+		top = strings.HasPrefix(line, "╭")
+	}
+	return out
+}
+
+// Bug: on an 80-column terminal a card cut its headline at the right edge,
+// so a change of ▲69% read ▲69 and ▼10.5h read ▼10.5 on a 100-column one.
+// The numbers are the last two weeks of the seeded demo team.
+func TestTrendsHeadlinesShortenInsteadOfBeingCut(t *testing.T) {
+	d := bigTrendData(0)
+	last := func(vals []int, prev, latest int) { vals[10], vals[11] = prev, latest }
+	lastDur := func(vals []time.Duration, prev, latest int) {
+		vals[10], vals[11] = time.Duration(prev)*time.Second, time.Duration(latest)*time.Second
+	}
+	last(d.Team.Opened, 23, 22)
+	last(d.Team.Merged, 15, 20)
+	last(d.Team.Reviews, 29, 49)
+	last(d.Team.Comments, 115, 213)
+	lastDur(d.Team.Cycle, 109444, 71598)
+	lastDur(d.Team.TTFR, 79200, 36000)
+	last(d.Team.Closed, 1, 2)
+	lastDur(d.Team.ApprMerge, 44449, 72433)
+
+	const movers = "Movers last 4w vs prior 4w · risers and fallers"
+	for _, tc := range []struct {
+		w, h int
+		want []string
+	}{
+		{120, 33, []string{
+			"PRs opened 22 this wk ▼4%", "Merged 20 this wk ▲33%", "Reviews 49 this wk ▲69%",
+			"Comments 213 this wk ▲85%", "Cycle p50 19.9h this wk ▼10.5h", "TTFR p50 10.0h this wk ▼12.0h",
+			"Abandoned PRs 2 this wk ▲100%", "Appr→merge p50 20.1h this wk ▲7.8h", movers}},
+		{100, 27, []string{
+			"PRs opened 22 this wk ▼4%", "Merged 20 this wk ▲33%", "Reviews 49 this wk ▲69%",
+			"Comments 213 this wk ▲85%", "Cycle p50 19.9h ▼10.5h", "TTFR p50 10.0h this wk ▼12.0h",
+			"Abandoned PRs 2 this wk ▲100%", "Appr→merge p50 20.1h this wk ▲7.8h", movers}},
+		{80, 21, []string{
+			"PRs opened 22 ▼4%", "Merged 20 this wk ▲33%", "Reviews 49 ▲69%",
+			"Comments 213 ▲85%", "Cycle p50 19.9h ▼10.5h", "TTFR p50 10.0h ▼12.0h",
+			"Abandoned PRs 2 this wk ▲100%", "Appr→merge p50 20.1h this wk ▲7.8h", movers}},
+	} {
+		if got := headings(newTestTrends(tc.w, tc.h, d).View()); !slices.Equal(got, tc.want) {
+			t.Errorf("%dx%d headings:\n got %q\nwant %q", tc.w, tc.h, got, tc.want)
+		}
+	}
+
+	// Fullscreen gives the headline the whole line, so nothing is dropped there.
+	full := newTestTrends(80, 21, d)
+	full.grid.openFull("apprmerge")
+	if got := plain(full.View()); !strings.HasPrefix(got, "Appr→merge p50  20.1h this wk ▲7.8h ") {
+		t.Errorf("fullscreen heading lost part of its headline:\n%s", got)
+	}
+
+	// A week whose only merge is an old PR has a median of months, too long to
+	// show beside its change.
+	lastDur(d.Team.Cycle, 109444, 120*86400)
+	if got := headings(newTestTrends(80, 21, d).View())[4]; got != "Cycle p50 120.0d" {
+		t.Errorf("120-day cycle heading = %q, want the value alone", got)
+	}
+}
+
 // Every member must be reachable in a fullscreen count card.
 func TestTrendsFullscreenScrollsToLastMember(t *testing.T) {
 	tr := newTestTrends(100, 28, bigTrendData(40))
@@ -340,7 +412,7 @@ func TestAbandonedRiseReadsAsBadNews(t *testing.T) {
 	ctx := tr.ctx()
 
 	want := lipgloss.NewStyle().Foreground(ctx.th.Bad).Render("▲200%")
-	if got := latestWoW(ctx, metrics.MetricClosed); !strings.Contains(got, want) {
+	if got := latestWoW(ctx, metrics.MetricClosed, 40); !strings.Contains(got, want) {
 		t.Errorf("headline = %q, want the rise in the bad colour", got)
 	}
 

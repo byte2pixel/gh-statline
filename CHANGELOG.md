@@ -11,6 +11,10 @@
   one-line sparkline for the two new cards.
 - The fullscreen PRs opened card on Trends now writes "PRs" in the line
   counting members with none. Before, it read "no prs opened".
+- Trends headlines no longer lose part of a number on a narrow terminal. At
+  80 columns the review card could read `49 this wk ▲69` for a rise of 69%.
+  A headline too long for its card now drops "this wk" and, if that is not
+  enough, the change on the week before.
 - The open-PR card now shows open pull requests of any age. Before, one left
   untouched since before the backfill horizon (120 days by default) never
   reached the cache, so the oldest could be missing. Every sync now also

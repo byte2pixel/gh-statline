@@ -58,8 +58,22 @@ func trendDelta(m metrics.Metric) func(th *theme.Theme, curr, prev int, hasPrev 
 	return deltaCount
 }
 
-// latestWoW formats "latest  delta-vs-last-week" for a count series.
-func latestWoW(ctx trendCtx, metric metrics.Metric) string {
+// weekHeadline joins the latest week's value and its change on the week
+// before in the longest form that fits w cells: "this wk" goes first, then
+// the change, because a number cut at the edge reads as another number.
+func weekHeadline(ctx trendCtx, w int, latest, delta string, deltaStyle lipgloss.Style) string {
+	latest = lipgloss.NewStyle().Bold(true).Foreground(ctx.th.Primary).Render(latest)
+	delta = " " + deltaStyle.Render(delta)
+	for _, s := range []string{latest + " this wk" + delta, latest + delta} {
+		if lipgloss.Width(s) <= w {
+			return s
+		}
+	}
+	return latest
+}
+
+// latestWoW is the headline of a count series.
+func latestWoW(ctx trendCtx, metric metrics.Metric, w int) string {
 	vals := metric.OfTeam(ctx.d.Team)
 	n := len(vals)
 	prev := 0
@@ -67,8 +81,7 @@ func latestWoW(ctx trendCtx, metric metrics.Metric) string {
 		prev = vals[n-2]
 	}
 	d, st := trendDelta(metric)(ctx.th, vals[n-1], prev, n >= 2)
-	return lipgloss.NewStyle().Bold(true).Foreground(ctx.th.Primary).Render(fmt.Sprintf("%d", vals[n-1])) +
-		" this wk " + st.Render(d)
+	return weekHeadline(ctx, w, fmt.Sprintf("%d", vals[n-1]), d, st)
 }
 
 // ---- count metric card ----
@@ -82,8 +95,8 @@ type trendCountCard struct {
 func (c trendCountCard) key() string   { return c.k }
 func (c trendCountCard) title() string { return c.name }
 
-func (c trendCountCard) headline(ctx trendCtx) string {
-	return latestWoW(ctx, c.metric)
+func (c trendCountCard) headline(ctx trendCtx, w int) string {
+	return latestWoW(ctx, c.metric, w)
 }
 
 func (c trendCountCard) body(ctx trendCtx, w, h int, full bool) string {
@@ -204,7 +217,7 @@ type trendDurCard struct {
 func (c trendDurCard) key() string   { return c.k }
 func (c trendDurCard) title() string { return c.name }
 
-func (c trendDurCard) headline(ctx trendCtx) string {
+func (c trendDurCard) headline(ctx trendCtx, w int) string {
 	vals := c.team(ctx.d.Team)
 	n := len(vals)
 	var prev time.Duration
@@ -216,8 +229,7 @@ func (c trendDurCard) headline(ctx trendCtx) string {
 		latest = metrics.FmtDur(vals[n-1])
 	}
 	d, st := deltaDur(ctx.th, vals[n-1], prev, n >= 2)
-	return lipgloss.NewStyle().Bold(true).Foreground(ctx.th.Primary).Render(latest) +
-		" this wk " + st.Render(d)
+	return weekHeadline(ctx, w, latest, d, st)
 }
 
 func (c trendDurCard) body(ctx trendCtx, w, h int, full bool) string {
@@ -277,7 +289,7 @@ type trendMoversCard struct{}
 func (trendMoversCard) key() string   { return "movers" }
 func (trendMoversCard) title() string { return "Movers" }
 
-func (trendMoversCard) headline(ctx trendCtx) string {
+func (trendMoversCard) headline(ctx trendCtx, _ int) string {
 	weeks := len(ctx.d.Weeks)
 	if weeks < 4 {
 		return ctx.th.HelpDesc.Render("unlock at 4 weeks of history")

@@ -74,7 +74,7 @@ type throughputCard struct{}
 func (throughputCard) key() string   { return "throughput" }
 func (throughputCard) title() string { return "PR throughput" }
 
-func (throughputCard) headline(ctx renderCtx) string {
+func (throughputCard) headline(ctx renderCtx, _ int) string {
 	var o, m int
 	for _, b := range ctx.d.Buckets {
 		o += b.Opened
@@ -182,7 +182,7 @@ type outcomesCard struct{}
 func (outcomesCard) key() string   { return "outcomes" }
 func (outcomesCard) title() string { return "Review outcomes" }
 
-func (outcomesCard) headline(ctx renderCtx) string {
+func (outcomesCard) headline(ctx renderCtx, _ int) string {
 	total := 0
 	for _, r := range ctx.d.Rows {
 		total += r.ReviewsGiven
@@ -254,7 +254,7 @@ type cycleCard struct{}
 func (cycleCard) key() string   { return "cycle" }
 func (cycleCard) title() string { return "Cycle time" }
 
-func (cycleCard) headline(ctx renderCtx) string {
+func (cycleCard) headline(ctx renderCtx, _ int) string {
 	for i := len(ctx.d.Trend) - 1; i >= 0; i-- {
 		if p := ctx.d.Trend[i]; p.Merged > 0 {
 			return "latest wk p50 " + metrics.FmtDur(p.Median)
@@ -320,7 +320,7 @@ type matrixCard struct{}
 func (matrixCard) key() string   { return "matrix" }
 func (matrixCard) title() string { return "Who reviews whom" }
 
-func (matrixCard) headline(ctx renderCtx) string {
+func (matrixCard) headline(ctx renderCtx, _ int) string {
 	pairs := 0
 	for _, row := range ctx.d.Matrix.Counts {
 		for _, n := range row {
@@ -464,7 +464,7 @@ type ttfrCard struct{}
 func (ttfrCard) key() string   { return "ttfr" }
 func (ttfrCard) title() string { return "First review after" }
 
-func (ttfrCard) headline(ctx renderCtx) string {
+func (ttfrCard) headline(ctx renderCtx, _ int) string {
 	d := ctx.d.TTFR
 	total := d.Total()
 	if total == 0 {
@@ -489,7 +489,7 @@ type sizeCard struct{}
 func (sizeCard) key() string   { return "size" }
 func (sizeCard) title() string { return "PR size" }
 
-func (sizeCard) headline(ctx renderCtx) string {
+func (sizeCard) headline(ctx renderCtx, _ int) string {
 	d := ctx.d.Sizes
 	if d.Total() == 0 {
 		return "no PRs opened"
@@ -553,7 +553,7 @@ type commentsCard struct{}
 func (commentsCard) key() string   { return "comments" }
 func (commentsCard) title() string { return "Comments" }
 
-func (commentsCard) headline(ctx renderCtx) string {
+func (commentsCard) headline(ctx renderCtx, _ int) string {
 	var g, r int
 	for _, row := range ctx.d.Rows {
 		g += row.CommentsGiven
@@ -626,7 +626,7 @@ type agingCard struct{}
 func (agingCard) key() string   { return "aging" }
 func (agingCard) title() string { return "Open PRs now" }
 
-func (agingCard) headline(ctx renderCtx) string {
+func (agingCard) headline(ctx renderCtx, _ int) string {
 	a := ctx.d.Aging
 	if a.Total == 0 {
 		return "none open"
@@ -684,7 +684,7 @@ type punchCard struct{}
 func (punchCard) key() string   { return "punch" }
 func (punchCard) title() string { return "Activity punch card" }
 
-func (punchCard) headline(ctx renderCtx) string {
+func (punchCard) headline(ctx renderCtx, _ int) string {
 	if ctx.d.Punch.Total == 0 {
 		return "0 events" // no hours on screen for "local time" to explain
 	}
