@@ -351,21 +351,23 @@ func (e *Engine) syncRepo(ctx context.Context, t Target, lim *limiter, events ch
 	if state.BackfillUntil == nil || stopAt < *state.BackfillUntil {
 		newState.BackfillUntil = &stopAt
 	}
-	syncedAt := now.Unix()
-	newState.LastSyncedAt = &syncedAt
-	newState.LastError = nil
+	// The walk's progress lands first, so that a failure or a quit in
+	// syncOpen does not cost it.
 	if err := e.Store.SetSyncState(newState); err != nil {
 		return total, err
 	}
 
-	// After the commit: a failure here marks the repo failing without
-	// costing the walk's progress.
 	open, err := e.syncOpen(ctx, t, total, lim, events)
 	total += open
 	if err != nil {
 		return total, fmt.Errorf("fetching open PRs of %s: %w", t, err)
 	}
-	return total, nil
+
+	// These two describe the whole sync, so they wait for all of it.
+	syncedAt := now.Unix()
+	newState.LastSyncedAt = &syncedAt
+	newState.LastError = nil
+	return total, e.Store.SetSyncState(newState)
 }
 
 // syncOpen fetches the open PRs the cache does not hold as open. The walk

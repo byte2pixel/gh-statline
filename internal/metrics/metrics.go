@@ -524,7 +524,7 @@ func TeamMedians(dbh *sql.DB, f Filter, w Window) (cycle, ttfr, apprMerge time.D
 // CoverageFloor reports how far back the cache is trustworthy for the repos
 // in f's scope: the latest backfill_until among them, since before it at
 // least one of them has no data. ok is false until every repo in scope has
-// completed a sync. A repo's own horizon never gets shallower (fetched data
+// completed a walk. A repo's own horizon never gets shallower (fetched data
 // is never deleted), but a repo added to a team brings a shallower one.
 func CoverageFloor(dbh *sql.DB, f Filter) (floor int64, ok bool) {
 	var total, covered int

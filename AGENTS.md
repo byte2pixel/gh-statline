@@ -122,6 +122,8 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   lists every open PR and fetches by id those the cache does not hold as
   open. It moves neither the watermark nor `backfill_until`, and its failure
   marks the repo failing while the walk's bookkeeping stands.
+  `last_synced_at` is stamped, and `last_error` cleared, only after it
+  succeeds.
 - **Coverage honesty.** `CoverageFloor` gates the tile deltas and trends
   length so we never show numbers the cache can't back: it is the latest
   `backfill_until` among the repos in scope (the team's, narrowed by the repo

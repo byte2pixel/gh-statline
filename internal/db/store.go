@@ -254,8 +254,8 @@ func (s *Store) SetSyncState(st SyncState) error {
 }
 
 // SetSyncError records a failed sync without touching the incremental
-// bookkeeping: the watermark, backfill floor and last_synced_at keep
-// meaning "last successful walk".
+// bookkeeping: the watermark and backfill floor keep describing the last
+// successful walk, and last_synced_at the last clean sync.
 func (s *Store) SetSyncError(repoID int64, msg string) error {
 	_, err := s.DB.Exec(`
 		INSERT INTO sync_state (repo_id, last_error) VALUES (?, ?)

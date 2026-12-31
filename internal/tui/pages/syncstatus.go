@@ -18,7 +18,7 @@ import (
 
 // SyncStatus answers "can I trust these numbers": one row per configured
 // repo with the last clean sync, how deep the cache covers, and the error
-// from the last failed walk spelled out underneath. It is not a tab —
+// from the last failed sync spelled out underneath. It is not a tab —
 // nothing here is a statistic — so it renders into a plain viewport
 // instead of the card grid, which also lets a failure carry as many lines
 // as its error needs while the rows above stay aligned.

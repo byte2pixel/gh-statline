@@ -37,7 +37,8 @@ func openList(ids ...string) string {
 type agedDoer struct {
 	now     time.Time
 	listErr error
-	asked   [][]string // ids of each lookup
+	quit    context.CancelFunc // set: the user quits during the listing
+	asked   [][]string         // ids of each lookup
 }
 
 func (d *agedDoer) pr(id string) string {
@@ -60,11 +61,15 @@ func (d *agedDoer) pr(id string) string {
 		"reviews": %s, "comments": %s}`, iso(300), iso(1), empty, empty)
 }
 
-func (d *agedDoer) DoWithContext(_ context.Context, query string, vars map[string]interface{}, resp interface{}) error {
+func (d *agedDoer) DoWithContext(ctx context.Context, query string, vars map[string]interface{}, resp interface{}) error {
 	const rl = `"rateLimit": {"cost": 1, "remaining": 5000, "resetAt": "2030-01-01T00:00:00Z"}`
 	var payload string
 	switch {
 	case strings.Contains(query, "OpenPRs"):
+		if d.quit != nil {
+			d.quit()
+			return ctx.Err()
+		}
 		if d.listErr != nil {
 			return d.listErr
 		}
@@ -163,7 +168,9 @@ func TestSyncRefetchesAnOpenPRCachedAsClosed(t *testing.T) {
 }
 
 // The listing runs after the walk is committed: its failure marks the repo
-// failing without costing the backfill, and the next run completes it.
+// failing without costing the backfill, and the next run completes it. The
+// last sync time and the failure are doctor's "last synced cleanly" and "why
+// the last sync failed", so only a whole sync moves them.
 func TestFailedOpenListingKeepsTheWalk(t *testing.T) {
 	store, target := newTestStore(t)
 	doer := &agedDoer{now: fixedNow, listErr: errors.New("listing refused")}
@@ -175,21 +182,42 @@ func TestFailedOpenListingKeepsTheWalk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.WatermarkUpdated == nil || st.BackfillUntil == nil || st.LastSyncedAt == nil {
+	if st.WatermarkUpdated == nil || st.BackfillUntil == nil {
 		t.Fatalf("walk bookkeeping lost: %+v", st)
+	}
+	if st.LastSyncedAt != nil {
+		t.Fatalf("LastSyncedAt = %d after a failed sync, want never", *st.LastSyncedAt)
 	}
 	if st.LastError == nil || !strings.Contains(*st.LastError, "listing refused") {
 		t.Fatalf("LastError = %v, want the listing failure", st.LastError)
 	}
 
-	doer.listErr = nil
+	// Quitting during the next run's listing says nothing new about the repo.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	doer.listErr, doer.quit = nil, cancel
+	engine := newEngine(store, doer, Options{BackfillDays: 30, PageSize: 25, Concurrency: 1})
+	if err := engine.SyncAll(ctx, []Target{target}, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SyncAll = %v, want context.Canceled", err)
+	}
+	if st, err = store.GetSyncState(target.RepoID); err != nil {
+		t.Fatal(err)
+	}
+	if st.LastSyncedAt != nil || st.LastError == nil || !strings.Contains(*st.LastError, "listing refused") {
+		t.Fatalf("state after quitting = %+v, want the earlier failure and no sync time", st)
+	}
+
+	doer.quit = nil
 	if _, repoErr := syncOnce(t, store, target, doer); repoErr != nil {
 		t.Fatal(repoErr)
 	}
 	if a := aging(t, store); a.Total != 2 {
 		t.Fatalf("after the next sync aging = %d open, want 2", a.Total)
 	}
-	if st, err = store.GetSyncState(target.RepoID); err != nil || st.LastError != nil {
-		t.Fatalf("state after recovery = %+v, err %v; want the error cleared", st, err)
+	if st, err = store.GetSyncState(target.RepoID); err != nil {
+		t.Fatal(err)
+	}
+	if st.LastError != nil || st.LastSyncedAt == nil || *st.LastSyncedAt != fixedNow.Unix() {
+		t.Fatalf("state after recovery = %+v, want the error cleared and the sync stamped", st)
 	}
 }
