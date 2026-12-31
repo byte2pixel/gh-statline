@@ -529,11 +529,15 @@ func TeamMedians(dbh *sql.DB, f Filter, w Window) (cycle, ttfr, apprMerge time.D
 func CoverageFloor(dbh *sql.DB, f Filter) (floor int64, ok bool) {
 	var total, covered int
 	var latest sql.NullInt64
+	// The last condition is repoScope's on tr.repo_id, written out so the
+	// statement is one literal: code scanning (go:S2077) rejects SQL with
+	// anything joined into it.
 	err := dbh.QueryRow(`
 		SELECT COUNT(*), COUNT(ss.backfill_until), MAX(ss.backfill_until)
 		FROM team_repos tr
 		LEFT JOIN sync_state ss ON ss.repo_id = tr.repo_id
-		WHERE tr.team_id = :team`+repoScopeOn("tr.repo_id"),
+		WHERE tr.team_id = :team
+		  AND (:repos IS NULL OR tr.repo_id IN (SELECT value FROM json_each(:repos)))`,
 		namedArgs(f, Window{})...).Scan(&total, &covered, &latest)
 	if err != nil || total == 0 || covered < total || !latest.Valid {
 		return 0, false

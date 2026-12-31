@@ -28,12 +28,7 @@ func teamRepos() string {
 // repoScope narrows pull_requests p to the picker's repos; NULL means every
 // team repo.
 func repoScope() string {
-	return repoScopeOn("p.repo_id")
-}
-
-// repoScopeOn is repoScope for a statement whose repo ids are not p's.
-func repoScopeOn(col string) string {
-	return " AND (:repos IS NULL OR " + col + " IN (SELECT value FROM json_each(:repos)))"
+	return ` AND (:repos IS NULL OR p.repo_id IN (SELECT value FROM json_each(:repos)))`
 }
 
 // visibleMember restricts an actor column to the members the team's views
