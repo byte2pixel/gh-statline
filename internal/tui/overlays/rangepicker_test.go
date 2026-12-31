@@ -17,9 +17,13 @@ var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func plainView(p RangePicker) string { return ansiRE.ReplaceAllString(p.View(), "") }
 
+// openedAt is an evening five hours behind UTC, so the UTC day is already
+// the next one and hints taken from the local date would differ.
+var openedAt = time.Date(2026, 3, 14, 20, 0, 0, 0, time.FixedZone("UTC-5", -5*3600))
+
 func newPicker() RangePicker {
 	th := theme.New(true)
-	return NewRangePicker(&th)
+	return NewRangePicker(&th, openedAt)
 }
 
 // send delivers one key and returns the picker plus whatever message its
@@ -64,28 +68,14 @@ func enterRange(p RangePicker, from, to string) (RangePicker, tea.Msg) {
 // hints have to be UTC too — near midnight a local-time hint names a day the
 // picker would not produce.
 func TestNewRangePickerHintsUTCDates(t *testing.T) {
-	// The picker reads its own clock, so bracket the construction and accept
-	// either side. Comparing against a single later reading fails whenever
-	// the run straddles UTC midnight: rare, once a day, and says nothing
-	// about the code.
-	before := time.Now().UTC()
 	p := newPicker()
-	after := time.Now().UTC()
 
-	// wantDay checks a placeholder against the day months from now, as UTC
-	// saw it on either side of the construction.
-	wantDay := func(field, got string, months int) {
-		t.Helper()
-		for _, base := range []time.Time{before, after} {
-			if got == base.AddDate(0, months, 0).Format(dateLayout) {
-				return
-			}
-		}
-		t.Errorf("%s placeholder = %q, want %q in UTC", field, got,
-			before.AddDate(0, months, 0).Format(dateLayout))
+	if got := p.to.Placeholder; got != "2026-03-15" {
+		t.Errorf("to placeholder = %q, want the UTC day 2026-03-15", got)
 	}
-	wantDay("to", p.to.Placeholder, 0)
-	wantDay("from", p.from.Placeholder, -3)
+	if got := p.from.Placeholder; got != "2025-12-15" {
+		t.Errorf("from placeholder = %q, want three months earlier, 2025-12-15", got)
+	}
 	if !p.from.Focused() {
 		t.Error("the from field should be focused on open")
 	}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"text/tabwriter"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -38,7 +37,7 @@ sync --json uses.`,
 		}
 		defer env.Close()
 
-		now := time.Now()
+		now := clock()
 		rep, err := doctor.Load(env.Store, env.Team, env.TeamID, now)
 		if err != nil {
 			return err

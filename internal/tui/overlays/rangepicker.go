@@ -29,7 +29,9 @@ type RangePicker struct {
 	err   string
 }
 
-func NewRangePicker(th *theme.Theme) RangePicker {
+// NewRangePicker opens empty inputs whose hints span the three months up to
+// now.
+func NewRangePicker(th *theme.Theme, now time.Time) RangePicker {
 	mk := func(ph string) textinput.Model {
 		ti := textinput.New()
 		ti.Placeholder = ph
@@ -39,7 +41,7 @@ func NewRangePicker(th *theme.Theme) RangePicker {
 	}
 	// Typed dates are parsed as UTC and windows are UTC days, so the hints
 	// have to be UTC too or they suggest the wrong day near midnight.
-	now := time.Now().UTC()
+	now = now.UTC()
 	p := RangePicker{
 		theme: th,
 		from:  mk(now.AddDate(0, -3, 0).Format(dateLayout)),

@@ -18,6 +18,13 @@ import (
 // fixture, every entry point, hand-computed values before and after the
 // facts arrive.
 
+// replyCases names the review-reading queries this file asserts on.
+// guard_test.go fails while one is missing; add a name only with its case.
+var replyCases = []string{
+	"PersonActivity", "PersonRepos", "PunchCard", "ReviewMatrix",
+	"TTFRDistribution", "TeamMedians", "TeamStats", "TrendSeries",
+}
+
 // replyFixture is alice and bob reviewing each other, with four
 // single-comment COMMENTED reviews by alice on bob's PR that the pass will
 // classify four different ways, and one by bob on alice's PR.
@@ -203,6 +210,55 @@ func TestThreadRepliesCountOnceAsComments(t *testing.T) {
 	if sumF(before.Activity) != 5 || sumF(after.Activity) != 4 {
 		t.Errorf("activity = %v → %v, want 5 → 4", sumF(before.Activity), sumF(after.Activity))
 	}
+}
+
+// A reply is no first review in the team's distribution and median either
+// (#105). The fixture's own reply moves a sample within one bucket and leaves
+// the median, so PR_C adds one at open+2h ahead of a review at open+96h.
+// With replies counted the samples are 2h, 12h, 24h; without, 12h, 48h, 96h.
+func TestThreadRepliesLeaveTeamTTFR(t *testing.T) {
+	store, f := replyFixture(t)
+	var repoID int64
+	if err := store.DB.QueryRow(`SELECT repo_id FROM team_repos WHERE team_id = ?`, f.TeamID).Scan(&repoID); err != nil {
+		t.Fatal(err)
+	}
+	opened := fixedNow.Unix() - 8*day
+	if err := store.SavePullRequests([]db.PullRequest{{
+		ID: "PR_C", RepoID: repoID, Number: 3, Author: "alice", Title: "c",
+		State: "OPEN", CreatedAt: opened, UpdatedAt: opened + 4*day,
+		Additions: 1, Deletions: 1, ChangedFiles: 1,
+		Reviews: []db.Review{
+			{ID: "RC1", Author: "bob", State: "COMMENTED", SubmittedAt: opened + 2*3600, CommentCount: 1},
+			{ID: "RC2", Author: "bob", State: "COMMENTED", SubmittedAt: opened + 4*day, CommentCount: 1},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	w := LastDays(30, fixedNow)
+	check := func(when string, counts []int, median time.Duration) {
+		t.Helper()
+		dist, err := TTFRDistribution(store.DB, f, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(dist.Counts, counts) {
+			t.Errorf("%s: TTFR distribution = %v, want %v", when, dist.Counts, counts)
+		}
+		_, ttfr, _, err := TeamMedians(store.DB, f, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ttfr != median {
+			t.Errorf("%s: team TTFR = %v, want %v", when, ttfr, median)
+		}
+	}
+
+	check("unclassified", []int{0, 1, 1, 1, 0}, 12*time.Hour)
+	classify(t, store)
+	if err := store.SaveReviewFacts([]db.ReviewFacts{{ReviewID: "RC1", Known: true, FirstReply: true}}); err != nil {
+		t.Fatal(err)
+	}
+	check("classified", []int{0, 0, 1, 1, 1}, 48*time.Hour)
 }
 
 // Replying in a thread on your own PR was already excluded as a

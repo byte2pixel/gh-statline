@@ -140,12 +140,11 @@ func takeSnapshot(t *testing.T, store *db.Store, f Filter) snapshot {
 	if s.Trend, err = TrendSeries(store.DB, f, TrendWeeks, fixedNow); err != nil {
 		t.Fatal(err)
 	}
-	if s.Repos, err = PersonRepos(store.DB, f, w, "alice"); err != nil {
+	person, err := LoadPerson(store.DB, f, w, "alice")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Activity, err = PersonActivity(store.DB, f, w, "alice"); err != nil {
-		t.Fatal(err)
-	}
+	s.Repos, s.Activity = person.Repos, person.Activity
 	return s
 }
 
@@ -250,32 +249,13 @@ func TestExcludedActorsLeaveEveryNumber(t *testing.T) {
 	addExcludedNoise(t, store, repoID)
 	after := takeSnapshot(t, store, f)
 
-	if !reflect.DeepEqual(before.Dash.Rows, after.Dash.Rows) {
-		t.Errorf("team stats moved:\n before %+v\n after  %+v", before.Dash.Rows, after.Dash.Rows)
-	}
-	if !reflect.DeepEqual(before.Dash.Tiles, after.Dash.Tiles) {
-		t.Errorf("tiles moved:\n before %+v\n after  %+v", before.Dash.Tiles, after.Dash.Tiles)
-	}
-	if !reflect.DeepEqual(before.Dash.Buckets, after.Dash.Buckets) {
-		t.Errorf("throughput moved")
-	}
-	if !reflect.DeepEqual(before.Dash.Trend, after.Dash.Trend) {
-		t.Errorf("cycle trend moved:\n before %+v\n after  %+v", before.Dash.Trend, after.Dash.Trend)
-	}
-	if !reflect.DeepEqual(before.Dash.TTFR, after.Dash.TTFR) {
-		t.Errorf("TTFR distribution moved: %v -> %v", before.Dash.TTFR.Counts, after.Dash.TTFR.Counts)
-	}
-	if !reflect.DeepEqual(before.Dash.Sizes, after.Dash.Sizes) {
-		t.Errorf("size distribution moved: %v -> %v", before.Dash.Sizes.Counts, after.Dash.Sizes.Counts)
-	}
-	if !reflect.DeepEqual(before.Dash.Matrix, after.Dash.Matrix) {
-		t.Errorf("review matrix moved:\n before %+v\n after  %+v", before.Dash.Matrix, after.Dash.Matrix)
-	}
-	if !reflect.DeepEqual(before.Dash.Punch, after.Dash.Punch) {
-		t.Errorf("punch card moved: %d -> %d events", before.Dash.Punch.Total, after.Dash.Punch.Total)
-	}
-	if !reflect.DeepEqual(before.Dash.Aging, after.Dash.Aging) {
-		t.Errorf("open aging moved:\n before %+v\n after  %+v", before.Dash.Aging, after.Dash.Aging)
+	// Field by field over the whole struct, so a new dataset is compared
+	// without being listed here.
+	bv, av := reflect.ValueOf(before.Dash), reflect.ValueOf(after.Dash)
+	for i := range bv.NumField() {
+		if was, is := bv.Field(i).Interface(), av.Field(i).Interface(); !reflect.DeepEqual(was, is) {
+			t.Errorf("Dashboard.%s moved:\n before %+v\n after  %+v", bv.Type().Field(i).Name, was, is)
+		}
 	}
 	if !reflect.DeepEqual(before.Trend, after.Trend) {
 		t.Errorf("trend series moved:\n before %+v\n after  %+v", before.Trend.Team, after.Trend.Team)
