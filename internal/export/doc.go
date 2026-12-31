@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/byte2pixel/gh-statline/internal/metrics"
 	"github.com/byte2pixel/gh-statline/internal/text"
 )
 
@@ -89,6 +90,40 @@ func Timestamp(ts *int64) Cell {
 // None is a dash in Markdown, an empty CSV field, null in JSON. Never 0 or
 // -1, which a consumer would read as data.
 func None() Cell { return Cell{kind: kindNone} }
+
+// Display is the value as a reader sees it, on screen and in Markdown:
+// durations in the app's vocabulary, a dash for no data. Text is left as
+// stored.
+func (c Cell) Display() string {
+	switch c.kind {
+	case kindText:
+		return c.text
+	case kindDur:
+		return metrics.FmtDur(c.dur)
+	case kindNone:
+		return "–"
+	default:
+		return c.plain()
+	}
+}
+
+// Missing reports a cell with no data.
+func (c Cell) Missing() bool { return c.kind == kindNone }
+
+// Less orders two cells of one column by value. A missing cell has no place
+// in that order; callers decide where it goes.
+func (c Cell) Less(o Cell) bool {
+	switch c.kind {
+	case kindText:
+		return c.text < o.text
+	case kindNum:
+		return c.num < o.num
+	case kindDur:
+		return c.dur < o.dur
+	default:
+		return false
+	}
+}
 
 // Column names one field twice. Key is the machine name CSV headers and
 // JSON keys use; Header is what a reader sees. Rewording a Header must not

@@ -48,7 +48,7 @@ func TestNewColumnsHideFirst(t *testing.T) {
 		l.SetSize(w, 20)
 		var keys []string
 		for _, c := range l.visible {
-			keys = append(keys, c.key)
+			keys = append(keys, c.Page.Key)
 		}
 		return keys
 	}
@@ -110,6 +110,31 @@ func TestSortKeysEmitSortChanged(t *testing.T) {
 
 	if cmd := l.Update(tea.KeyPressMsg{Code: '-', Text: "-"}); cmd != nil {
 		t.Error("flip sort must not emit a command")
+	}
+}
+
+// Stated intent: saved sort keys stay as they are, since config ui.sort
+// holds them. Stepping right through a full-width table saves each in turn.
+func TestSavedSortKeys(t *testing.T) {
+	th := theme.New(true)
+	l := NewTeamStats(&th, keys.Default(), "member")
+	l.SetSize(120, 20)
+
+	want := []string{
+		"prs_opened", "prs_merged", "abandoned", "reviews", "approved", "commented",
+		"changes_req", "dismissed", "cycle", "appr_merge", "ttfr", "c_given", "c_recv",
+		"size", "member",
+	}
+	var got []string
+	for range want {
+		msg, ok := l.Update(keyText("l"))().(SortChangedMsg)
+		if !ok {
+			t.Fatal("sort-right did not announce the change")
+		}
+		got = append(got, msg.Key)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("sort keys left to right =\n%v\nwant\n%v", got, want)
 	}
 }
 

@@ -7,80 +7,16 @@ import (
 	"github.com/byte2pixel/gh-statline/internal/metrics"
 )
 
-// The four views, each built once as a Doc. A column is declared here and
-// nowhere else, so every format shows the same numbers in the same order.
+// The four views, each built once as a Doc. A column is declared once, so
+// every format shows the same numbers in the same order.
 // Renaming a Header is a display change; renaming a Key breaks a script.
 // Durations export as whole seconds and say so in the key.
 
 func num(key, header string) Column { return Column{Key: key, Header: header, Numeric: true} }
 
-// doc attaches the one-line definition; see Column.Doc.
-func (c Column) doc(s string) Column {
-	c.Doc = s
-	return c
-}
-
-// teamColumns are the team table's columns, each with its definition. The
-// team page shows the Doc of the sort column (#121); the long form of each
-// is the README's "Metric definitions".
-var teamColumns = []Column{
-	{Key: "login", Header: "Member",
-		Doc: "GitHub login; hidden members and bots are left out of the table"},
-	num("prs_opened", "PRs").
-		doc("PRs opened in the window, drafts and closed-unmerged ones included"),
-	num("prs_merged", "Merged").
-		doc("PRs by the member merged in the window"),
-	num("reviews_given", "Reviews").
-		doc("Reviews on others' PRs; the four review columns add up to it"),
-	num("approved", "Approved").
-		doc("Reviews on others' PRs submitted as Approve"),
-	num("commented", "Commented").
-		doc("Reviews on others' PRs submitted as Comment; a thread reply is not one"),
-	num("changes_requested", "Changes req.").
-		doc("Reviews on others' PRs submitted as Request changes"),
-	num("dismissed", "Dismissed").
-		doc("Reviews GitHub later dismissed, usually a push after an approval"),
-	num("comments_given", "Comments given").
-		doc("Thread and conversation comments on others' PRs, replies included"),
-	num("comments_received", "Comments recv.").
-		doc("Comments by others on the member's PRs, bots excluded"),
-	num("cycle_time_p50_seconds", "Cycle p50").
-		doc("Median open-to-merge time of the member's PRs merged in the window"),
-	num("ttfr_p50_seconds", "First review p50").
-		doc("Median wait for the first review by someone else, PRs opened in window"),
-	num("size_p50", "Size p50").
-		doc("Median lines added plus deleted, PRs opened in the window"),
-	// Appended (#107) so existing CSV positions do not move.
-	num("approval_to_merge_p50_seconds", "Approval to merge p50").
-		doc("Median wait from the last approval to the merge, PRs merged in window"),
-	num("prs_closed_unmerged", "Closed unmerged").
-		doc("PRs by the member closed without merging in the window"),
-}
-
-// TeamColumnDoc is the definition of a team column by its machine key, or
-// empty for a key the table does not have.
-func TeamColumnDoc(key string) string {
-	for _, c := range teamColumns {
-		if c.Key == key {
-			return c.Doc
-		}
-	}
-	return ""
-}
-
-func teamCells(r metrics.Row) []Cell {
-	return []Cell{
-		Text(r.Login), Num(r.PRsOpened), Num(r.PRsMerged), Num(r.ReviewsGiven),
-		Num(r.Approved), Num(r.Commented), Num(r.ChangesReq), Num(r.Dismissed),
-		Num(r.CommentsGiven), Num(r.CommentsRecv),
-		Dur(r.CycleTimeP50), Dur(r.TTFRP50), Size(r.SizeP50),
-		Dur(r.ApprMergeP50), Num(r.PRsClosed),
-	}
-}
-
 // TeamDoc is the stat lines: one row per visible member.
 func TeamDoc(team string, w metrics.Window, rows []metrics.Row) Doc {
-	sheet := Sheet{Key: "rows", Columns: teamColumns}
+	sheet := Sheet{Key: "rows", Columns: teamHeaders()}
 	for _, r := range rows {
 		sheet.Rows = append(sheet.Rows, teamCells(r))
 	}
@@ -104,7 +40,7 @@ var personRepoColumns = []Column{
 // the totals as a sentence, so that sheet is machine-only.
 func PersonDoc(login string, w metrics.Window, row metrics.Row, repos []metrics.RepoBreakdown) Doc {
 	row.Login = login
-	totals := Sheet{Key: "totals", Columns: teamColumns, Rows: [][]Cell{teamCells(row)}, Scope: ScopeMachine}
+	totals := Sheet{Key: "totals", Columns: teamHeaders(), Rows: [][]Cell{teamCells(row)}, Scope: ScopeMachine}
 	byRepo := Sheet{Key: "repos", Columns: personRepoColumns}
 	for _, r := range repos {
 		byRepo.Rows = append(byRepo.Rows, []Cell{

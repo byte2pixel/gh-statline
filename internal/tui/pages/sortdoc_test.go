@@ -14,13 +14,13 @@ import (
 // column has a definition to show (#121). A page column without one would
 // put an empty status line behind the sort key.
 func TestEveryColumnHasAnExportDoc(t *testing.T) {
-	for _, c := range columns() {
-		if c.export == "" {
-			t.Errorf("column %s names no export column", c.key)
+	for _, c := range export.TeamColumns() {
+		if c.Key == "" {
+			t.Errorf("column %s names no export column", c.Page.Key)
 			continue
 		}
-		if export.TeamColumnDoc(c.export) == "" {
-			t.Errorf("column %s maps to export column %s, which has no Doc", c.key, c.export)
+		if export.TeamColumnDoc(c.Key) == "" {
+			t.Errorf("column %s maps to export column %s, which has no Doc", c.Page.Key, c.Key)
 		}
 	}
 }
