@@ -61,6 +61,16 @@ func TestSyncStatusKeyToggles(t *testing.T) {
 	}
 }
 
+// repoRow is the cells of one repository's line on the member page.
+func repoRow(m Model, repo string) []string {
+	for _, line := range strings.Split(stripANSI(m.person.View()), "\n") {
+		if cells := strings.Fields(line); len(cells) > 1 && cells[0] == repo {
+			return cells
+		}
+	}
+	return nil
+}
+
 // Bug: a member page left behind sync status kept its old numbers when a sync
 // finished meanwhile, because only the page on screen was reloaded.
 func TestMemberPageReloadsOnTheWayBackFromSyncStatus(t *testing.T) {
@@ -70,6 +80,9 @@ func TestMemberPageReloadsOnTheWayBackFromSyncStatus(t *testing.T) {
 			m := teamWithRows(t, deps)
 			model, cmd := m.Update(pages.MemberChosenMsg{Login: "bob"})
 			m = pump(t, model.(Model), cmd, func(m Model) bool { return m.nav.cur == routePerson })
+			if row := repoRow(m, "acme/api"); row == nil || row[1] != "0" {
+				t.Fatalf("repo row before the sync = %v, want no PRs opened", row)
+			}
 			model, _ = m.Update(shiftS())
 			m = model.(Model)
 
@@ -85,8 +98,9 @@ func TestMemberPageReloadsOnTheWayBackFromSyncStatus(t *testing.T) {
 
 			model, cmd = m.Update(back)
 			pump(t, model.(Model), cmd, func(m Model) bool {
-				v := stripANSI(m.person.View())
-				return m.nav.cur == routePerson && strings.Contains(v, "PRs 1 opened") && strings.Contains(v, "acme/api")
+				row := repoRow(m, "acme/api")
+				return m.nav.cur == routePerson && row != nil && row[1] == "1" &&
+					strings.Contains(stripANSI(m.person.View()), "PRs 1 opened")
 			})
 		})
 	}
