@@ -7,7 +7,8 @@ import (
 	"github.com/byte2pixel/gh-statline/internal/metrics"
 )
 
-// The four views, each built once as a Doc. A column is declared once, so so every format shows the same numbers in the same order.
+// The four views, each built once as a Doc. A column is declared once, so
+// every format shows the same numbers in the same order.
 // Renaming a Header is a display change; renaming a Key breaks a script.
 // Durations export as whole seconds and say so in the key.
 

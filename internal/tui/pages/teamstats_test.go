@@ -48,7 +48,7 @@ func TestNewColumnsHideFirst(t *testing.T) {
 		l.SetSize(w, 20)
 		var keys []string
 		for _, c := range l.visible {
-			keys = append(keys, c.key)
+			keys = append(keys, c.Page.Key)
 		}
 		return keys
 	}

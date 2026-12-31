@@ -19,30 +19,6 @@ import (
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
 
-// colDef is one export.TeamColumn as the page lays it out. The page holds its
-// own copy because the member width follows the data.
-type colDef struct {
-	key string // what config ui.sort stores
-	// export is the column's machine key, which export.TeamColumnDoc looks up.
-	export   string
-	title    string
-	width    int
-	priority int // see export.PageColumn
-	cell     func(metrics.Row) export.Cell
-}
-
-func columns() []colDef {
-	decls := export.TeamColumns()
-	cols := make([]colDef, len(decls))
-	for i, d := range decls {
-		cols[i] = colDef{
-			key: d.Page.Key, export: d.Key, title: d.Page.Title,
-			width: d.Page.Width, priority: d.Page.Priority, cell: d.Cell,
-		}
-	}
-	return cols
-}
-
 // SortChangedMsg announces a user-initiated sort-column change so the app
 // can persist it. Resize-forced fallbacks in rebuild never emit it.
 type SortChangedMsg struct{ Key string }
@@ -61,8 +37,8 @@ type TeamStats struct {
 	theme    *theme.Theme
 	tbl      table.Model
 	rows     []metrics.Row
-	all      []colDef
-	visible  []colDef
+	all      []export.TeamColumn
+	visible  []export.TeamColumn
 	sortKey  string
 	sortDesc bool
 	noSync   bool
@@ -83,7 +59,7 @@ func NewTeamStats(th *theme.Theme, km keys.KeyMap, sortKey string) *TeamStats {
 	l := &TeamStats{
 		Keys:    km,
 		theme:   th,
-		all:     columns(),
+		all:     export.TeamColumns(),
 		sortKey: sortKey,
 	}
 	if !l.validSortKey(sortKey) {
@@ -98,7 +74,7 @@ func NewTeamStats(th *theme.Theme, km keys.KeyMap, sortKey string) *TeamStats {
 
 func (l *TeamStats) validSortKey(k string) bool {
 	for _, c := range l.all {
-		if c.key == k {
+		if c.Page.Key == k {
 			return true
 		}
 	}
@@ -143,8 +119,8 @@ func (l *TeamStats) SortLabel() string {
 		dir = "↑"
 	}
 	for _, c := range l.all {
-		if c.key == l.sortKey {
-			return c.title + dir
+		if c.Page.Key == l.sortKey {
+			return c.Page.Title + dir
 		}
 	}
 	return ""
@@ -155,8 +131,8 @@ func (l *TeamStats) SortLabel() string {
 // changes. Empty only for a key the table does not have.
 func (l *TeamStats) SortDoc() string {
 	for _, c := range l.all {
-		if c.key == l.sortKey {
-			return export.TeamColumnDoc(c.export)
+		if c.Page.Key == l.sortKey {
+			return export.TeamColumnDoc(c.Key)
 		}
 	}
 	return ""
@@ -183,7 +159,7 @@ func (l *TeamStats) rebuild() {
 	}
 	col := l.visible[sortIdx]
 	sort.SliceStable(l.rows, func(i, j int) bool {
-		a, b := col.cell(l.rows[i]), col.cell(l.rows[j])
+		a, b := col.Cell(l.rows[i]), col.Cell(l.rows[j])
 		// Rows with a value precede the dashes in both directions, so flipping
 		// never promotes a screen of dashes over the members who have numbers.
 		switch na, nb := a.Missing(), b.Missing(); {
@@ -200,15 +176,15 @@ func (l *TeamStats) rebuild() {
 
 	tcols := make([]table.Column, len(l.visible))
 	for i, c := range l.visible {
-		title := c.title
-		if c.key == l.sortKey {
+		title := c.Page.Title
+		if c.Page.Key == l.sortKey {
 			if l.sortDesc {
 				title += "▼"
 			} else {
 				title += "▲"
 			}
 		}
-		tcols[i] = table.Column{Title: title, Width: c.width}
+		tcols[i] = table.Column{Title: title, Width: c.Page.Width}
 	}
 	l.shown = l.matches()
 	trows := make([]table.Row, len(l.shown))
@@ -216,7 +192,7 @@ func (l *TeamStats) rebuild() {
 		r := l.rows[idx]
 		cells := make(table.Row, len(l.visible))
 		for j, c := range l.visible {
-			cells[j] = c.cell(r).Display()
+			cells[j] = c.Cell(r).Display()
 		}
 		if l.Zones != nil {
 			cells[0] = l.Zones.Mark("row:"+r.Login, cells[0])
@@ -346,8 +322,8 @@ func (l *TeamStats) queryLine() string {
 
 // fitColumns keeps as many columns as fit the width, dropping the highest
 // priority values first; the member column flexes to the longest login.
-func (l *TeamStats) fitColumns() []colDef {
-	cols := make([]colDef, len(l.all))
+func (l *TeamStats) fitColumns() []export.TeamColumn {
+	cols := make([]export.TeamColumn, len(l.all))
 	copy(cols, l.all)
 
 	member := 8
@@ -359,21 +335,21 @@ func (l *TeamStats) fitColumns() []colDef {
 	if member > 20 {
 		member = 20
 	}
-	cols[0].width = member
+	cols[0].Page.Width = member
 
 	// Per-cell padding (theme.TableCell has Padding(0,1)) costs 2 per column.
-	total := func(cs []colDef) int {
+	total := func(cs []export.TeamColumn) int {
 		t := 0
 		for _, c := range cs {
-			t += c.width + 2
+			t += c.Page.Width + 2
 		}
 		return t
 	}
 	for total(cols) > l.width {
 		dropIdx, dropPrio := -1, -1
 		for i, c := range cols {
-			if c.priority > dropPrio {
-				dropPrio, dropIdx = c.priority, i
+			if c.Page.Priority > dropPrio {
+				dropPrio, dropIdx = c.Page.Priority, i
 			}
 		}
 		if dropPrio <= 0 {
@@ -386,7 +362,7 @@ func (l *TeamStats) fitColumns() []colDef {
 
 func (l *TeamStats) sortIdx() int {
 	for i, c := range l.visible {
-		if c.key == l.sortKey {
+		if c.Page.Key == l.sortKey {
 			return i
 		}
 	}
@@ -503,7 +479,7 @@ func (l *TeamStats) moveSort(delta int) {
 	if idx >= len(l.visible) {
 		idx = 0
 	}
-	l.sortKey = l.visible[idx].key
+	l.sortKey = l.visible[idx].Page.Key
 	// Sensible default direction: names ascend, numbers descend.
 	l.sortDesc = l.sortKey != "member"
 	l.rebuild()
