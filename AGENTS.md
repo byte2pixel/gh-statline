@@ -216,7 +216,8 @@ agreeing.
   drift mistakes. Run `go test ./internal/seed -run Golden -update` only for
   a deliberate change to the numbers, and name it in the PR.
 - **Two guards read source.** `metrics/guard_test.go` fails on a query the
-  exclusion, repo-filter or thread-reply suite does not call, and on a
+  exclusion or repo-filter suite does not call, on a review-reading query
+  that `replyCases` (`metrics/threadreply_test.go`) does not name, and on a
   positional `?`; it cannot see what a suite asserts. `guidance_test.go`
   fails when a file or symbol this document puts in backticks is gone.
 - User-visible changes get a `CHANGELOG.md` line under `## Unreleased` (add
@@ -240,8 +241,9 @@ agreeing.
 3. `metrics/metrics_test.go` golden values; `metrics/repofilter_test.go` the
    filtered path; `metrics/exclusion_test.go` noise from excluded actors (and
    `takeSnapshot` for a new entry point). Anything that reads reviews also
-   gets a case in `metrics/threadreply_test.go`. `metrics/guard_test.go`
-   fails while a new query is missing from one of those three.
+   gets a case in `metrics/threadreply_test.go` and its name in
+   `replyCases`. `metrics/guard_test.go` fails while a new query is missing
+   from one of those three.
 4. `export/views.go`: a `Column` appended to `teamColumns` (so CSV positions
    hold) with a machine key and a one-line `Doc` of at most `maxDocWidth`, its
    `Cell` in `teamCells`, and the sentence in `PersonDoc`. A key rename breaks
@@ -347,9 +349,7 @@ Current as of this writing; delete an entry when you fix it.
   (`export/views.go`) and `columns()` (`tui/pages/teamstats.go`), under two
   sets of key names (the screen's keys are what `ui.sort` stores).
 - Trends has no series for closed-unmerged PRs or approval-to-merge lag.
-- No clock seam in `cmd/sync.go` or `cmd/seed.go`, and some older tests read
-  the wall clock (`tui/pages/charts_test.go`, `seed/seed_test.go`,
-  `tui/app/persist_test.go`). Don't add to either.
+- No clock seam in `cmd/sync.go` or `cmd/seed.go`. Don't add to them.
 - A renamed repo never heals by itself, because sync targets come from
   config; `doctor` and the `S` view say so.
 

@@ -26,7 +26,7 @@ func plain(s string) string { return ansiRE.ReplaceAllString(s, "") }
 // overflow any realistic screen.
 func bigChartData(n int) metrics.Dashboard {
 	var d metrics.Dashboard
-	day := time.Now().AddDate(0, 0, -14)
+	day := time.Date(2026, 2, 24, 12, 0, 0, 0, time.UTC)
 	for i := 0; i < 14; i++ {
 		d.Buckets = append(d.Buckets, metrics.Bucket{Day: day.AddDate(0, 0, i), Opened: i % 5, Merged: i % 3})
 	}

@@ -13,13 +13,14 @@ import (
 
 // The guards read this package's source, because what they catch is code
 // that no test runs yet: a query nobody added to the suites, or a
-// positional parameter in a statement. They prove that a suite calls a
-// query, not what it asserts about it.
+// positional parameter in a statement. They prove that a suite calls or names
+// a query, not what it asserts about it.
 
 type pkgFunc struct {
 	file         string
 	calls        []string
 	runsSQL      bool
+	takesFilter  bool
 	readsReviews bool
 }
 
@@ -57,6 +58,11 @@ func packageFuncs(t *testing.T) map[string]pkgFunc {
 				continue
 			}
 			fn := pkgFunc{file: path}
+			for _, p := range fd.Type.Params.List {
+				if id, ok := p.Type.(*ast.Ident); ok && id.Name == "Filter" {
+					fn.takesFilter = true
+				}
+			}
 			ast.Inspect(fd.Body, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.CallExpr:
@@ -82,9 +88,10 @@ func packageFuncs(t *testing.T) map[string]pkgFunc {
 	return funcs
 }
 
-// queries lists the exported functions that run SQL themselves or through
-// unexported helpers, and those of them that read reviews. A loader that only
-// composes other exported queries, like LoadDashboard, is not one.
+// queries lists the exported functions that take a Filter or run SQL, and
+// those whose own SQL, unexported helpers included, reads reviews. A loader
+// that only passes its Filter on, like LoadDashboard, can drop or bend it, so
+// it is a query too; what it reads is checked at the queries it calls.
 func queries(funcs map[string]pkgFunc) (all, reviewReaders []string) {
 	for name, fn := range funcs {
 		if !ast.IsExported(name) || strings.HasSuffix(fn.file, "_test.go") {
@@ -106,11 +113,11 @@ func queries(funcs map[string]pkgFunc) (all, reviewReaders []string) {
 			}
 		}
 		walk(name)
-		if sql {
+		if sql || fn.takesFilter {
 			all = append(all, name)
-			if reviews {
-				reviewReaders = append(reviewReaders, name)
-			}
+		}
+		if sql && reviews {
+			reviewReaders = append(reviewReaders, name)
 		}
 	}
 	slices.Sort(all)
@@ -149,6 +156,17 @@ func calledBy(funcs map[string]pkgFunc, deep bool, suites ...string) map[string]
 func TestEveryQueryIsInTheGuardSuites(t *testing.T) {
 	funcs := packageFuncs(t)
 	all, reviewReaders := queries(funcs)
+	// A list, not the calls: the thread-reply tests load everything through
+	// takeSnapshot, so a call shows nothing about which queries they assert.
+	replies := map[string]bool{}
+	for _, name := range replyCases {
+		replies[name] = true
+	}
+
+	// coverage_test.go counts for CoverageFloor alone: it filters other
+	// queries too, which would hide one dropped from repofilter_test.go.
+	filtered := calledBy(funcs, false, "repofilter_test.go")
+	filtered["CoverageFloor"] = filtered["CoverageFloor"] || calledBy(funcs, false, "coverage_test.go")["CoverageFloor"]
 
 	cases := []struct {
 		suite   string
@@ -165,13 +183,13 @@ func TestEveryQueryIsInTheGuardSuites(t *testing.T) {
 		// show that anything checks its filtered result.
 		{
 			"the repo-filter suite", all,
-			calledBy(funcs, false, "repofilter_test.go", "coverage_test.go"),
+			filtered,
 			"call it with a repo filter in repofilter_test.go",
 		},
 		{
 			"the thread-reply suite", reviewReaders,
-			calledBy(funcs, true, "threadreply_test.go"),
-			"it reads reviews, so give it a case in threadreply_test.go",
+			replies,
+			"it reads reviews, so give it a case in threadreply_test.go and name it in replyCases",
 		},
 	}
 	for _, c := range cases {

@@ -477,6 +477,26 @@ func TestPersonActivityHonoursRepoIDs(t *testing.T) {
 	}
 }
 
+// LoadPerson is what the drill-down calls, so it has to hand the filter to
+// both of its queries: alice opened one PR in each repo.
+func TestLoadPersonHonoursRepoIDs(t *testing.T) {
+	store, teamID, repoIDs := twoRepoFixture(t)
+	d, err := LoadPerson(store.DB, repoFilter(teamID, repoIDs["acme/api"]), LastDays(30, fixedNow), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Repos) != 1 || d.Repos[0].Repo != "acme/api" {
+		t.Errorf("filtered repos = %+v, want acme/api alone", d.Repos)
+	}
+	active := 0.0
+	for _, n := range d.Activity {
+		active += n
+	}
+	if active != 1 {
+		t.Errorf("filtered activity = %v, want 1, the open in acme/api", active)
+	}
+}
+
 // The weekly series appends the condition to four queries and its TTFR
 // helper to a fifth. Coverage reaches back 30 days, so four whole weeks
 // are plotted; the base PRs land in week 2 by both creation and merge, the

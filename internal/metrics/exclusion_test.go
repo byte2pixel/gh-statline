@@ -140,12 +140,11 @@ func takeSnapshot(t *testing.T, store *db.Store, f Filter) snapshot {
 	if s.Trend, err = TrendSeries(store.DB, f, TrendWeeks, fixedNow); err != nil {
 		t.Fatal(err)
 	}
-	if s.Repos, err = PersonRepos(store.DB, f, w, "alice"); err != nil {
+	person, err := LoadPerson(store.DB, f, w, "alice")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Activity, err = PersonActivity(store.DB, f, w, "alice"); err != nil {
-		t.Fatal(err)
-	}
+	s.Repos, s.Activity = person.Repos, person.Activity
 	return s
 }
 

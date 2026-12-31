@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -203,8 +202,7 @@ func TestDeleteLastTeamIsNoOp(t *testing.T) {
 
 func TestCustomRangeDoesNotPersist(t *testing.T) {
 	m := New(testDeps(t))
-	now := time.Now()
-	model, _ := m.Update(overlays.RangeChosenMsg{From: now.AddDate(0, 0, -5), To: now})
+	model, _ := m.Update(overlays.RangeChosenMsg{From: fixedNow.AddDate(0, 0, -5), To: fixedNow})
 	m2 := model.(Model)
 	if !m2.custom {
 		t.Fatal("range message did not enter custom mode")

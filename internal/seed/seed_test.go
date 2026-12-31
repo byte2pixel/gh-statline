@@ -277,12 +277,13 @@ func TestReseedIsIdempotent(t *testing.T) {
 		return n
 	}
 
-	if err := store.SavePullRequests(seed.Generate(team, repoIDs, seed.Options{Now: time.Now()}).PRs); err != nil {
+	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
+	if err := store.SavePullRequests(seed.Generate(team, repoIDs, seed.Options{Now: now}).PRs); err != nil {
 		t.Fatal(err)
 	}
 	first := count()
 	for _, delta := range []time.Duration{time.Minute, 25 * time.Hour, 8 * 24 * time.Hour} {
-		if err := store.SavePullRequests(seed.Generate(team, repoIDs, seed.Options{Now: time.Now().Add(delta)}).PRs); err != nil {
+		if err := store.SavePullRequests(seed.Generate(team, repoIDs, seed.Options{Now: now.Add(delta)}).PRs); err != nil {
 			t.Fatal(err)
 		}
 		if second := count(); second != first {
