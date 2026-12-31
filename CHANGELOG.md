@@ -31,8 +31,11 @@
 - With less than four weeks of history, the movers card on the trends page
   says once, in its heading, that movers unlock at 4 weeks. Before, the card's
   body repeated it.
-- With no merges in the window, the cycle time card on the charts page says so
-  once, in its heading. Before, the card's body repeated it.
+- A card on the charts page with nothing to show says so once, in its heading:
+  review outcomes, cycle time, first review, PR size, comments, open PRs and
+  the punch card. Before, the card's body repeated it, mostly in other words.
+  On a narrow terminal the heading of such a card now wraps instead of being
+  cut off.
 - A repository left unsynced for longer than `backfill_days` (120 by default)
   now catches up on the whole pause. Before, the next sync stopped at
   `backfill_days`: PRs last updated between the old sync and that point were

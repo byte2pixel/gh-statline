@@ -204,7 +204,7 @@ func (o outcomesCard) reviewers(ctx renderCtx) []metrics.Row {
 func (o outcomesCard) body(ctx renderCtx, w, h int, full bool) string {
 	rs := o.reviewers(ctx)
 	if len(rs) == 0 {
-		return ctx.th.HelpDesc.Render("no reviews in this window")
+		return "" // the headline already counts no reviews
 	}
 	var lines []string
 	if full || h >= 3 { // tiny previews spend every line on reviewers
@@ -519,7 +519,7 @@ func distBars(ctx renderCtx, d metrics.Dist, w, h int, mark lipgloss.Style, full
 		}
 	}
 	if max == 0 {
-		return ctx.th.HelpDesc.Render("no data in this window")
+		return "" // the headline of each card drawn here already says so
 	}
 	labelW := 4
 	barW := w - labelW - 5
@@ -578,7 +578,7 @@ func (cc commentsCard) active(ctx renderCtx) []metrics.Row {
 func (cc commentsCard) body(ctx renderCtx, w, h int, full bool) string {
 	rs := cc.active(ctx)
 	if len(rs) == 0 {
-		return ctx.th.HelpDesc.Render("no comments in this window")
+		return "" // the headline already counts none either way
 	}
 	var lines []string
 	if full || h >= 4 { // below that the legend would crowd out every member
@@ -641,7 +641,7 @@ func (agingCard) headline(ctx renderCtx) string {
 func (ac agingCard) body(ctx renderCtx, w, h int, full bool) string {
 	a := ctx.d.Aging
 	if a.Total == 0 {
-		return ctx.th.HelpDesc.Render("no open PRs in the cache")
+		return "" // the headline already says none are open
 	}
 	bars := distBars(ctx, a.Buckets, w, min(h, len(a.Buckets.Labels)), ctx.mark(2), full)
 	lines := strings.Split(bars, "\n")
@@ -685,6 +685,9 @@ func (punchCard) key() string   { return "punch" }
 func (punchCard) title() string { return "Activity punch card" }
 
 func (punchCard) headline(ctx renderCtx) string {
+	if ctx.d.Punch.Total == 0 {
+		return "0 events" // no hours on screen for "local time" to explain
+	}
 	return fmt.Sprintf("%d events · local time", ctx.d.Punch.Total)
 }
 
@@ -693,7 +696,7 @@ var punchDays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 func (p punchCard) body(ctx renderCtx, w, h int, full bool) string {
 	pc := ctx.d.Punch
 	if pc.Total == 0 {
-		return ctx.th.HelpDesc.Render("no activity in this window")
+		return "" // the headline already counts no events
 	}
 	// Finest column granularity the width allows: hourly, 2-hour, then
 	// 4-hour buckets (label column 4 + cols×cellW 4).

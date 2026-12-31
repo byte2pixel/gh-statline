@@ -11,6 +11,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 
+	"github.com/byte2pixel/gh-statline/internal/config"
+	"github.com/byte2pixel/gh-statline/internal/db"
 	"github.com/byte2pixel/gh-statline/internal/metrics"
 	"github.com/byte2pixel/gh-statline/internal/tui/keys"
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
@@ -453,32 +455,93 @@ func TestGridNavigationThreeColumns(t *testing.T) {
 	}
 }
 
-// With no merges in the window the cycle time card read "no merges in window"
-// in its heading and "no merges in this window" in its body, a wording bug.
-// The message has to stay, since it is all the card shows then.
-func TestCycleCardNoMergesMessageShowsOnce(t *testing.T) {
-	const msg = "no merges in"
+// quietDashboard is what the charts page loads for a team with no activity in
+// the window and no open PR.
+func quietDashboard(t *testing.T) metrics.Dashboard {
+	t.Helper()
+	sqldb, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqldb.Close()
+	teamID, _, err := db.NewStore(sqldb).MirrorTeam(config.Team{
+		Name: "platform", Org: "acme",
+		Members: []config.Member{{Login: "alice"}, {Login: "bob"}},
+		Repos:   []config.Repo{{Owner: "acme", Name: "api"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := metrics.LoadDashboard(sqldb, metrics.Filter{TeamID: teamID},
+		exportWindow, time.Unix(exportWindow.End, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// gridCardText reads card i off the rendered grid: everything between its
+// borders, with line breaks and padding folded to single spaces. Every rune
+// on an empty charts page is one cell wide, so runes count columns.
+func gridCardText(c *Charts, i int) string {
+	rowHs, showTiles, _ := c.gridGeometry()
+	row, col := c.grid.position(i)
+	top := 0
+	if showTiles {
+		top = tilesH
+	}
+	for _, h := range rowHs[:row] {
+		top += h
+	}
+	boxW := c.grid.width / len(c.grid.layout[row])
+	var words []string
+	for _, line := range strings.Split(plain(c.View()), "\n")[top+1 : top+rowHs[row]-1] {
+		inner := []rune(line)[col*boxW+1 : (col+1)*boxW-1]
+		words = append(words, strings.Fields(string(inner))...)
+	}
+	return strings.Join(words, " ")
+}
+
+// An empty chart card said so in its heading and again in its body, mostly in
+// other words ("none open", then "no open PRs in the cache"), a wording bug.
+// Comparing all of the card's text catches a repeat in any words, and a
+// heading cut off at 80 columns, where nothing else says the card is empty.
+func TestEmptyCardMessageShowsOnce(t *testing.T) {
+	want := map[string]string{
+		"outcomes": "Review outcomes 0 reviews",
+		"cycle":    "Cycle time no merges in window",
+		"ttfr":     "First review after no reviewed PRs",
+		"size":     "PR size no PRs opened",
+		"comments": "Comments 0 given · 0 received",
+		"aging":    "Open PRs now none open",
+		"punch":    "Activity punch card 0 events",
+	}
 	th := theme.New(true)
-	c := NewCharts(&th, keys.Default())
-	c.SetSize(120, 35)
-	d := bigChartData(3)
-	for i := range d.Buckets {
-		d.Buckets[i].Merged = 0
-	}
-	for i := range d.Rows {
-		d.Rows[i].PRsMerged = 0
-	}
-	// The weeks stay in the trend, as metrics.CycleTrend returns them.
-	for i := range d.Trend {
-		d.Trend[i].Median, d.Trend[i].Merged = 0, 0
-	}
-	_ = c.SetData(d)
-	if view := plain(c.View()); strings.Count(view, msg) != 1 {
-		t.Errorf("grid shows %q %d times, want once:\n%s", msg, strings.Count(view, msg), view)
-	}
-	c.grid.openFull("cycle")
-	if view := plain(c.View()); strings.Count(view, msg) != 1 {
-		t.Errorf("fullscreen shows %q %d times, want once:\n%s", msg, strings.Count(view, msg), view)
+	for _, size := range []struct{ w, h int }{{120, 35}, {80, 21}} {
+		c := NewCharts(&th, keys.Default())
+		c.SetSize(size.w, size.h)
+		_ = c.SetData(quietDashboard(t))
+		seen := 0
+		for i, cd := range c.grid.cards {
+			msg, ok := want[cd.key()]
+			if !ok {
+				continue // throughput and the matrix draw their zeros
+			}
+			seen++
+			if got := gridCardText(c, i); got != msg {
+				t.Errorf("%d×%d grid: %s card reads %q, want %q", size.w, size.h, cd.key(), got, msg)
+			}
+			c.grid.openFull(cd.key())
+			title, body, _ := strings.Cut(plain(c.View()), "\n")
+			heading, _, _ := strings.Cut(title, "esc back") // the key hint follows it
+			if got := strings.Join(strings.Fields(heading+" "+body), " "); got != msg {
+				t.Errorf("%d×%d fullscreen: %s card reads %q, want %q", size.w, size.h, cd.key(), got, msg)
+			}
+			c.grid.closeFull()
+		}
+		if seen != len(want) {
+			t.Errorf("checked %d cards, want %d", seen, len(want))
+		}
 	}
 }
 

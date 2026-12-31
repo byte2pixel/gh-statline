@@ -17,7 +17,8 @@ import (
 
 // card is one card in a grid, drawn from the page's render context C.
 // Bodies must fit within (w, h) in the grid; fullscreen bodies may run
-// long, the viewport scrolls them.
+// long, the viewport scrolls them. A card with nothing to draw says so in
+// its headline and returns "" as its body.
 type card[C any] interface {
 	key() string
 	title() string
@@ -347,12 +348,20 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 	// MaxWidth/MaxHeight guard against wrapping: a wrapped title or legend
 	// line would make the card taller than budgeted and clip the footer.
 	guard := lipgloss.NewStyle().MaxWidth(innerW)
-	body := guard.MaxHeight(innerH).Render(cd.body(ctx, innerW, innerH, false))
-	// Pad the body to exactly innerH lines so cards in a row box equally.
-	if n := strings.Count(body, "\n") + 1; n < innerH {
-		body += strings.Repeat("\n", innerH-n)
+	contentH := innerH + 1 // title line + body
+	var content string
+	if body := cd.body(ctx, innerW, innerH, false); body != "" {
+		content = lipgloss.JoinVertical(lipgloss.Left,
+			guard.Render(title+head), guard.MaxHeight(innerH).Render(body))
+	} else {
+		// Only the heading says the card is empty, so on a narrow terminal it
+		// wraps into the unused body lines instead of being cut off.
+		content = lipgloss.NewStyle().Width(innerW).MaxHeight(contentH).Render(title + head)
 	}
-	content := lipgloss.JoinVertical(lipgloss.Left, guard.Render(title+head), body)
+	// Pad to exactly contentH lines so cards in a row box equally.
+	if n := lipgloss.Height(content); n < contentH {
+		content += strings.Repeat("\n", contentH-n)
+	}
 	// Width includes border and padding (lipgloss v2), so innerW+4 makes the
 	// box wrap exactly at innerW, the width the body was rendered for.
 	box := lipgloss.NewStyle().
