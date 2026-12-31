@@ -124,10 +124,11 @@ type Model struct {
 	// cache-local and belong to the active team, so a team switch drops
 	// them and nothing writes them to config.
 	repoIDs []int64
-	// personLoad numbers the loads of member pages. Only the newest counts: an
-	// older one may land after it, with the numbers of a window, repo filter or
-	// cache state that is gone.
-	personLoad int
+	// loads numbers the loads of each source. Only the newest of a source
+	// counts: an older one may land after it, with the numbers of a window,
+	// repo filter, team or cache state that is gone. It is a pointer because
+	// Init starts loads on a copy of the model that is then discarded.
+	loads *[numLoadSrcs]int
 
 	width, height int
 	// themeLocked records that ui.theme named a palette, so a terminal
@@ -178,6 +179,7 @@ func New(deps Deps) Model {
 		z:           zone.New(),
 		winIdx:      presetIndex(deps.Cfg.UI.Window),
 		active:      map[string]int{},
+		loads:       new([numLoadSrcs]int),
 	}
 	m.window = metrics.LastDays(windowPresets[m.winIdx], m.deps.Now())
 	m.teamStats = pages.NewTeamStats(&m.theme, km, deps.Cfg.UI.Sort)
@@ -212,7 +214,10 @@ func presetIndex(w string) int {
 }
 
 // Messages internal to the app.
-type dataMsg struct{ d metrics.Dashboard }
+type dataMsg struct {
+	load int // its number in Model.loads
+	d    metrics.Dashboard
+}
 
 // loadSrc identifies which loader an error came from, so a success from one
 // loader never masks a concurrent failure from another (loadData and
@@ -228,13 +233,20 @@ const (
 )
 
 type dataErrMsg struct {
-	src loadSrc
-	err error
+	src  loadSrc
+	load int
+	err  error
 }
-type trendsMsg struct{ data metrics.TrendData }
-type syncHealthMsg struct{ rep doctor.Report }
+type trendsMsg struct {
+	load int
+	data metrics.TrendData
+}
+type syncHealthMsg struct {
+	load int
+	rep  doctor.Report
+}
 type personMsg struct {
-	load  int // the Model.personLoad it was started as
+	load  int
 	login string
 	data  metrics.PersonData
 	err   error
@@ -277,14 +289,22 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// nextLoad numbers a load of src that is about to start, which makes every
+// earlier one stale.
+func (m Model) nextLoad(src loadSrc) int {
+	m.loads[src]++
+	return m.loads[src]
+}
+
 func (m Model) loadData() tea.Cmd {
 	dbh, filter, w, now := m.deps.DB, m.filter(), m.window, m.deps.Now()
+	load := m.nextLoad(srcData)
 	return func() tea.Msg {
 		d, err := metrics.LoadDashboard(dbh, filter, w, now)
 		if err != nil {
-			return dataErrMsg{src: srcData, err: err}
+			return dataErrMsg{src: srcData, load: load, err: err}
 		}
-		return dataMsg{d: d}
+		return dataMsg{load: load, d: d}
 	}
 }
 
@@ -293,13 +313,14 @@ func (m Model) loadData() tea.Cmd {
 // startup, sync completion, and team switches — but never on window changes.
 func (m Model) loadTrends() tea.Cmd {
 	dbh, filter, now := m.deps.DB, m.filter(), m.deps.Now()
+	load := m.nextLoad(srcTrends)
 	return func() tea.Msg {
-		fail := func(err error) tea.Msg { return dataErrMsg{src: srcTrends, err: err} }
+		fail := func(err error) tea.Msg { return dataErrMsg{src: srcTrends, load: load, err: err} }
 		d, err := metrics.TrendSeries(dbh, filter, metrics.TrendWeeks, now)
 		if err != nil {
 			return fail(err)
 		}
-		return trendsMsg{data: d}
+		return trendsMsg{load: load, data: d}
 	}
 }
 
@@ -313,8 +334,8 @@ func (m *Model) openPerson(login string) tea.Cmd {
 // loadPerson reads the numbers of a member's page. By itself it refreshes
 // the page and never opens it.
 func (m *Model) loadPerson(login string) tea.Cmd {
-	m.personLoad++
-	dbh, filter, w, load := m.deps.DB, m.filter(), m.window, m.personLoad
+	dbh, filter, w := m.deps.DB, m.filter(), m.window
+	load := m.nextLoad(srcPerson)
 	return func() tea.Msg {
 		d, err := metrics.LoadPerson(dbh, filter, w, login)
 		return personMsg{load: load, login: login, data: d, err: err}
@@ -329,12 +350,13 @@ func (m *Model) loadPerson(login string) tea.Cmd {
 // app opens, before any sync has run.
 func (m Model) loadSyncHealth() tea.Cmd {
 	store, team, teamID, now := m.deps.Store, m.deps.Team, m.deps.TeamID, m.deps.Now()
+	load := m.nextLoad(srcSyncHealth)
 	return func() tea.Msg {
 		rep, err := doctor.Load(store, team, teamID, now)
 		if err != nil {
-			return dataErrMsg{src: srcSyncHealth, err: err}
+			return dataErrMsg{src: srcSyncHealth, load: load, err: err}
 		}
-		return syncHealthMsg{rep: rep}
+		return syncHealthMsg{load: load, rep: rep}
 	}
 }
 
@@ -599,6 +621,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case dataMsg:
+		if msg.load != m.loads[srcData] {
+			return m, nil
+		}
 		m.loadErrs[srcData] = nil
 		m.teamStats.SetData(msg.d.Rows)
 		// The open drill-down's headline is a copy of its table row, and its
@@ -609,17 +634,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.charts.SetData(msg.d)
 
 	case trendsMsg:
+		if msg.load != m.loads[srcTrends] {
+			return m, nil
+		}
 		m.loadErrs[srcTrends] = nil
 		m.trends.SetData(msg.data)
 		return m, nil
 
 	case syncHealthMsg:
+		if msg.load != m.loads[srcSyncHealth] {
+			return m, nil
+		}
 		m.loadErrs[srcSyncHealth] = nil
 		m.syncHealth.SetData(msg.rep)
 		return m, nil
 
 	case personMsg:
-		if msg.load != m.personLoad {
+		if msg.load != m.loads[srcPerson] {
 			return m, nil
 		}
 		m.loadErrs[srcPerson] = msg.err
@@ -643,6 +674,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case dataErrMsg:
+		if msg.load != m.loads[msg.src] {
+			return m, nil
+		}
 		m.loadErrs[msg.src] = msg.err
 		return m, nil
 

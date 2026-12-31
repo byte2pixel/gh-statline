@@ -315,9 +315,11 @@ agreeing.
    including `FullHelp`. Not a tab: `router.enter`/`back`, and `litTab` if it
    is a drill-down.
 4. Data: a message type, a `loadSrc` before `numLoadSrcs`, and a loader that
-   scopes through `m.filter()`. Call it from everything that changes its
-   inputs: `Init`, `endSync`, `activateTeam`, `setHidden`, and the window and
-   repo-filter handlers (`reloadAll` reloads only the dashboard and person).
+   scopes through `m.filter()`. The loader numbers itself with `nextLoad` and
+   the message carries that number, so `Update` can drop every load but the
+   newest. Call it from everything that changes its inputs: `Init`, `endSync`,
+   `activateTeam`, `setHidden`, and the window and repo-filter handlers
+   (`reloadAll` reloads only the dashboard and person).
 5. `setNoSync` if its empty state mentions sync; a `STATLINE_DUMP_VIEW` case
    in `dump_test.go`; `README.md` keys and features; `CHANGELOG.md`.
 

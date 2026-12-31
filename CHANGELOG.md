@@ -25,6 +25,11 @@
   throughout. Before, its repository rows and activity line could stay on the
   old window, under a headline for the new one, until the next reload. A repo
   filter change or a sync finishing while the page loads is covered too.
+- Changing the window several times in a row now always ends on the last one.
+  Before, with a cache large enough for the reloads to overlap, the team table,
+  the charts and a member's headline could stay on an earlier window, under a
+  header naming the last, until the next reload. Trends and the sync status
+  view could likewise keep the repo filter or team just left.
 - Released macOS binaries now need macOS 13 or later: statline is built with
   Go 1.27, which dropped macOS 12.
 - Coverage now follows the shallowest repository in view, not the deepest.
