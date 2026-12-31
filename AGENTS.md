@@ -15,13 +15,13 @@ go test -race ./...   # CI runs this on Linux (needs cgo; may not run on Windows
 go test ./... -coverpkg=./... -coverprofile=coverage.txt   # what CI uploads to
                       # Codecov; -coverpkg is the honest number, since the
                       # app tests drive most of the TUI pages
-golangci-lint run     # CI parity (v2.12.2, pinned in ci.yml); errcheck
+golangci-lint run     # CI parity (v2.16.0, pinned in ci.yml); errcheck
                       # included — bare `go vet` is NOT enough
-go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...   # CI runs this too
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...   # CI runs this too
 gofmt -l .            # must be clean before pushing
 ```
 
-- Go 1.26. CI matrix: Linux/macOS/Windows build+test, Linux `-race`, golangci-lint.
+- Go 1.27. CI matrix: Linux/macOS/Windows build+test, Linux `-race`, golangci-lint.
   The Linux test leg uploads coverage to Codecov; its statuses are
   informational (`codecov.yml`) and never block a merge.
 - Tests use `db.Open(":memory:")` and fake `gh.Doer` implementations. Nothing

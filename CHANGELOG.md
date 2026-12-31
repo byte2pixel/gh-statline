@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Released macOS binaries now need macOS 13 or later: statline is built with
+  Go 1.27, which dropped macOS 12.
+
 ## v0.5.0 (2026-11-01)
 
 - Two questions no view answered: once a PR is approved, how long does it
