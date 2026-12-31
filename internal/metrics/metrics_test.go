@@ -692,14 +692,14 @@ func TestTeamMediansAndCoverage(t *testing.T) {
 		t.Errorf("PrevWindow = %+v for %+v", prev, w)
 	}
 
-	if _, ok := CoverageFloor(store.DB, teamID); ok {
+	if _, ok := CoverageFloor(store.DB, f); ok {
 		t.Error("coverage should be unknown before any repo has synced")
 	}
 	floor := fixedNow.AddDate(0, 0, -120).Unix()
 	if err := store.SetSyncState(db.SyncState{RepoID: repoID, BackfillUntil: &floor}); err != nil {
 		t.Fatal(err)
 	}
-	got, ok := CoverageFloor(store.DB, teamID)
+	got, ok := CoverageFloor(store.DB, f)
 	if !ok || got != floor {
 		t.Errorf("coverage floor = %d/%v, want %d/true", got, ok, floor)
 	}

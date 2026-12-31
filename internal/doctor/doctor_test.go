@@ -104,6 +104,48 @@ func TestBuildClassifiesAndFormats(t *testing.T) {
 	}
 }
 
+// "cache covers since" is a claim about the whole team, so it names the
+// shallowest repo's date: before it, that repo has nothing cached. Each row
+// keeps its own.
+func TestLoadCoversFollowsShallowestRepo(t *testing.T) {
+	sqldb, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqldb.Close() })
+	store := db.NewStore(sqldb)
+	tm := config.Team{Name: "platform", Repos: []config.Repo{
+		{Owner: "acme", Name: "api"}, {Owner: "acme", Name: "web"},
+	}}
+	teamID, repoIDs, err := store.MirrorTeam(tm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for repo, floor := range map[string]*int64{
+		"acme/api": at(2025, time.August, 22),
+		"acme/web": at(2026, time.February, 28),
+	} {
+		st := db.SyncState{RepoID: repoIDs[repo], BackfillUntil: floor, LastSyncedAt: ago(time.Hour)}
+		if err := store.SetSyncState(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rep, err := Load(store, tm, teamID, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Covers != "2026-02-28" {
+		t.Errorf("Covers = %q, want 2026-02-28 (acme/web)", rep.Covers)
+	}
+	if !strings.Contains(rep.Summary(), "cache covers since 2026-02-28") {
+		t.Errorf("Summary() = %q", rep.Summary())
+	}
+	if got := rowFor(t, rep, "acme/api").Covers; got != "2025-08-22" {
+		t.Errorf("api row covers %q, want its own 2025-08-22", got)
+	}
+}
+
 // Worst first: a failure at the bottom of an alphabetical list is the whole
 // point of the view and must not need scrolling to find.
 func TestBuildSortsWorstFirst(t *testing.T) {

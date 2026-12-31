@@ -521,23 +521,27 @@ func TeamMedians(dbh *sql.DB, f Filter, w Window) (cycle, ttfr, apprMerge time.D
 	return cycle, ttfr, apprMerge, nil
 }
 
-// CoverageFloor reports how far back the cache is trustworthy for a team:
-// the oldest backfill horizon ever synced across its repos (sync_state
-// accretes — data fetched once is never deleted, so coverage deepens the
-// longer statline is used). ok is false until every repo has completed a
-// sync.
-func CoverageFloor(dbh *sql.DB, teamID int64) (floor int64, ok bool) {
+// CoverageFloor reports how far back the cache is trustworthy for the repos
+// in f's scope: the latest backfill_until among them, since before it at
+// least one of them has no data. ok is false until every repo in scope has
+// completed a sync. A repo's own horizon never gets shallower (fetched data
+// is never deleted), but a repo added to a team brings a shallower one.
+func CoverageFloor(dbh *sql.DB, f Filter) (floor int64, ok bool) {
 	var total, covered int
-	var minFloor sql.NullInt64
+	var latest sql.NullInt64
+	// The last condition is repoScope's on tr.repo_id, written out because
+	// repoScope names pull_requests p, which this query never reads.
 	err := dbh.QueryRow(`
-		SELECT COUNT(*), COUNT(ss.backfill_until), MIN(ss.backfill_until)
+		SELECT COUNT(*), COUNT(ss.backfill_until), MAX(ss.backfill_until)
 		FROM team_repos tr
 		LEFT JOIN sync_state ss ON ss.repo_id = tr.repo_id
-		WHERE tr.team_id = ?`, teamID).Scan(&total, &covered, &minFloor)
-	if err != nil || total == 0 || covered < total || !minFloor.Valid {
+		WHERE tr.team_id = :team
+		  AND (:repos IS NULL OR tr.repo_id IN (SELECT value FROM json_each(:repos)))`,
+		namedArgs(f, Window{})...).Scan(&total, &covered, &latest)
+	if err != nil || total == 0 || covered < total || !latest.Valid {
 		return 0, false
 	}
-	return minFloor.Int64, true
+	return latest.Int64, true
 }
 
 // PctChange is the one percent-change definition every view renders: the

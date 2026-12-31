@@ -74,7 +74,7 @@ func LoadDashboard(dbh *sql.DB, f Filter, w Window, now time.Time) (Dashboard, e
 	// reaches back that far; the coverage deepens the longer statline
 	// is used, so this flips on by itself.
 	prevW := PrevWindow(w)
-	if floor, ok := CoverageFloor(dbh, f.TeamID); ok && prevW.Start >= floor {
+	if floor, ok := CoverageFloor(dbh, f); ok && prevW.Start >= floor {
 		d.Tiles.HasPrev = true
 		prevRows, err := TeamStats(dbh, f, prevW)
 		if err != nil {

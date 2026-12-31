@@ -4,6 +4,13 @@
 
 - Released macOS binaries now need macOS 13 or later: statline is built with
   Go 1.27, which dropped macOS 12.
+- Coverage now follows the shallowest repository in view, not the deepest.
+  A team's period deltas and long trends disappear until its newest
+  repository is synced as deep as the window needs (`sync --backfill N`
+  deepens it, and so does time passing). Before, a repository added to an established team left them
+  showing, computed over weeks that repository had no data for. The repo
+  filter (`R`) now uses the picked repositories' own coverage, and the date
+  `S` and `doctor` print is the team's shallowest.
 
 ## v0.5.0 (2026-11-01)
 
