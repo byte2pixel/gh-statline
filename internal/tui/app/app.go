@@ -191,7 +191,7 @@ func New(deps Deps) Model {
 		routeSyncStatus: m.syncHealth,
 	}
 	m.setNoSync(deps.Team.NoSync)
-	m.ranger = overlays.NewRangePicker(&m.theme)
+	m.ranger = overlays.NewRangePicker(&m.theme, m.deps.Now())
 	m.spin.Style = lipgloss.NewStyle().Foreground(th.Accent)
 	return m
 }
@@ -770,7 +770,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.reloadAll()
 	case key.Matches(msg, m.keys.Range):
-		m.ranger = overlays.NewRangePicker(&m.theme)
+		m.ranger = overlays.NewRangePicker(&m.theme, m.deps.Now())
 		m.overlay = overlayRange
 		return m, nil
 	case key.Matches(msg, m.keys.Team):

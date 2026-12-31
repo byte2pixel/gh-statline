@@ -16,6 +16,16 @@ import (
 
 const day = int64(86400)
 
+// fixedNow is the instant export and doctor run at once the clock is pinned.
+var fixedNow = time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+
+func pinClock(t *testing.T) {
+	t.Helper()
+	orig := clock
+	t.Cleanup(func() { clock = orig })
+	clock = func() time.Time { return fixedNow }
+}
+
 // exportConfig is testConfig with a second member, so the person view has
 // someone to drill into who is not the first row.
 func exportConfig() config.Config {
@@ -31,16 +41,18 @@ func exportConfig() config.Config {
 //	bob opens one PR and leaves it open (size 10, no cycle, no first
 //	     review: the "no data" sentinels)
 //
-// Dated a few days back so any window from 7d up covers it.
+// Dated a few days before fixedNow, where it pins the clock, so any window
+// from 7d up covers it.
 func seedCache(t *testing.T) {
 	t.Helper()
+	pinClock(t)
 	env, err := bootstrap("")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer env.Close()
 
-	now := time.Now().Unix()
+	now := fixedNow.Unix()
 	at := func(d int64) int64 { return now - d }
 	i64 := func(v int64) *int64 { return &v }
 	repoID := env.Targets[0].RepoID
@@ -120,8 +132,8 @@ func TestExportTeamFormats(t *testing.T) {
 		if doc.View != "team" || doc.Meta.Team != "testers" || doc.Meta.Window.Label != "Last 30 days" {
 			t.Errorf("meta = %+v, want the team and window it was run for", doc.Meta)
 		}
-		if doc.Meta.GeneratedAt == "" {
-			t.Errorf("no generated_at, so nothing dates the numbers:\n%s", out)
+		if doc.Meta.GeneratedAt != "2026-03-10T12:00:00Z" {
+			t.Errorf("generated_at = %q, want the pinned clock's instant:\n%s", doc.Meta.GeneratedAt, out)
 		}
 		if len(doc.Rows) != 2 {
 			t.Fatalf("rows = %d, want alice and bob:\n%s", len(doc.Rows), out)
@@ -220,6 +232,9 @@ func TestExportSyncViewMatchesDoctorJSON(t *testing.T) {
 	}
 
 	var a, b struct {
+		Meta struct {
+			GeneratedAt string `json:"generated_at"`
+		} `json:"meta"`
 		Repos []map[string]any `json:"repos"`
 	}
 	if err := json.Unmarshal([]byte(viaExport), &a); err != nil {
@@ -227,6 +242,11 @@ func TestExportSyncViewMatchesDoctorJSON(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(viaDoctor), &b); err != nil {
 		t.Fatalf("%v\n%s", err, viaDoctor)
+	}
+	for name, got := range map[string]string{"export": a.Meta.GeneratedAt, "doctor": b.Meta.GeneratedAt} {
+		if got != "2026-03-10T12:00:00Z" {
+			t.Errorf("%s generated_at = %q, want the pinned clock's instant", name, got)
+		}
 	}
 	if len(a.Repos) != 1 || len(b.Repos) != 1 {
 		t.Fatalf("repos = %d and %d, want one each:\n%s\n%s", len(a.Repos), len(b.Repos), viaExport, viaDoctor)
@@ -253,13 +273,11 @@ func TestExportSyncViewMatchesDoctorJSON(t *testing.T) {
 func TestExportWindowFlags(t *testing.T) {
 	t.Run("a custom range", func(t *testing.T) {
 		setupExport(t)
-		from := time.Now().AddDate(0, 0, -10).UTC().Format("2006-01-02")
-		to := time.Now().UTC().Format("2006-01-02")
-		out, err := runCmd(t, "export", "--view", "team", "--from", from, "--to", to)
+		out, err := runCmd(t, "export", "--view", "team", "--from", "2026-03-01", "--to", "2026-03-10")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out, from+" → "+to) {
+		if !strings.Contains(out, "2026-03-01 → 2026-03-10") {
 			t.Errorf("heading does not name the range:\n%s", out)
 		}
 	})

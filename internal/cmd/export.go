@@ -58,7 +58,7 @@ view made of two tables writes both, separated by a blank line.`,
 		}
 		defer env.Close()
 
-		now := time.Now()
+		now := clock()
 		w, err := exportWindowFor(env.Cfg, now)
 		if err != nil {
 			return err

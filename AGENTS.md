@@ -82,7 +82,7 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
 
 | Package | Role | Notes |
 |---|---|---|
-| `internal/cmd` | Cobra commands: root TUI, `init`, `sync`, `doctor`, `export`, `seed` (hidden), `version` | `setup.go: bootstrap()` is the shared startup path; `seams.go` holds the `runProgram`/`newClient` swap points tests rely on |
+| `internal/cmd` | Cobra commands: root TUI, `init`, `sync`, `doctor`, `export`, `seed` (hidden), `version` | `setup.go: bootstrap()` is the shared startup path; `seams.go` holds the `runProgram`/`newClient`/`clock` swap points tests rely on |
 | `internal/config` | YAML config: teams, members, repos, bot globs, UI prefs | Wizard writes it; in-app changes rewrite it (comments don't survive) |
 | `internal/gh` | Auth, GraphQL client, query documents | `Doer` interface is the one seam to GitHub; tests fake it with JSON fixtures. `runner` (`auth.go`) is the seam for the `gh auth token` subprocess |
 | `internal/db` | SQLite cache: schema, migrations, writes | Cache is disposable; deleting it costs a re-sync. Pool capped at 1 conn — drain/close `sql.Rows` before the next query |
@@ -109,8 +109,9 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   shipped is frozen: a cache that ran it never runs it again.
 - **The clock is injected.** `metrics` takes `now` or a `Window` and never
   reads it; `syncer.Engine` and `db.Store` carry their own clock (the engine
-  its sleep too); the app reads `Deps.Now`. New time-dependent code does the
-  same, and its tests pin `fixedNow`.
+  its sleep too); the app reads `Deps.Now` and hands it to the range picker;
+  `export` and `doctor` read `clock` (`cmd/seams.go`). New time-dependent
+  code does the same, and its tests pin `fixedNow`.
 - **Sync walks by `updatedAt` descending** with a per-repo watermark minus a
   1h overlap, and stops at watermark-or-backfill-horizon. A multi-page walk
   is verified against a post-walk probe of the list head and re-walked if the
@@ -153,7 +154,7 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   `repoScope()` scope the rows. Every query over `pull_requests` has
   `repoScope()`.
 - Bind `namedArgs(f, w)` (`:team`, `:start`, `:end`, `:repos`); a statement
-  omits what it does not need. New queries use no positional `?`.
+  omits what it does not need. No statement here takes a positional `?`.
 - The person queries (`PersonRepos`, `PersonActivity`) add `:login` and do
   **not** apply `visibleMember`: they trust the caller to pass a login that
   `TeamStats` returned. A new caller must do the same.
@@ -214,6 +215,10 @@ agreeing.
 - `metrics/exclusion_test.go` and `seed/golden_test.go` catch exclusion and
   drift mistakes. Run `go test ./internal/seed -run Golden -update` only for
   a deliberate change to the numbers, and name it in the PR.
+- **Two guards read source.** `metrics/guard_test.go` fails on a query the
+  exclusion, repo-filter or thread-reply suite does not call, and on a
+  positional `?`; it cannot see what a suite asserts. `guidance_test.go`
+  fails when a file or symbol this document puts in backticks is gone.
 - User-visible changes get a `CHANGELOG.md` line under `## Unreleased` (add
   the heading if the last release took it).
 - Keep PRs focused; commits are squash-merged, so title and description
@@ -235,7 +240,8 @@ agreeing.
 3. `metrics/metrics_test.go` golden values; `metrics/repofilter_test.go` the
    filtered path; `metrics/exclusion_test.go` noise from excluded actors (and
    `takeSnapshot` for a new entry point). Anything that reads reviews also
-   gets a case in `metrics/threadreply_test.go`.
+   gets a case in `metrics/threadreply_test.go`. `metrics/guard_test.go`
+   fails while a new query is missing from one of those three.
 4. `export/views.go`: a `Column` appended to `teamColumns` (so CSV positions
    hold) with a machine key and a one-line `Doc` of at most `maxDocWidth`, its
    `Cell` in `teamCells`, and the sentence in `PersonDoc`. A key rename breaks
@@ -325,7 +331,7 @@ agreeing.
   engine clock, no real sleeps.
 - `gh/auth_test.go`: `isolateAuth` and a recording `runner`; no real `gh`.
 - `cmd/cmd_test.go`: `isolate` swaps `runProgram`/`newClient` and drives
-  `rootCmd` headlessly.
+  `rootCmd` headlessly. `cmd/export_test.go: pinClock` pins `clock`.
 
 ## Known weak points
 
@@ -341,11 +347,9 @@ Current as of this writing; delete an entry when you fix it.
   (`export/views.go`) and `columns()` (`tui/pages/teamstats.go`), under two
   sets of key names (the screen's keys are what `ui.sort` stores).
 - Trends has no series for closed-unmerged PRs or approval-to-merge lag.
-- No clock seam in `cmd/export.go`, `cmd/doctor.go`, `cmd/sync.go`,
-  `cmd/seed.go` or `tui/overlays/rangepicker.go`, and some older tests read
-  the wall clock (`cmd/export_test.go`, `tui/pages/charts_test.go`,
-  `seed/seed_test.go`, `tui/app/persist_test.go`,
-  `tui/overlays/rangepicker_test.go`). Don't add to either.
+- No clock seam in `cmd/sync.go` or `cmd/seed.go`, and some older tests read
+  the wall clock (`tui/pages/charts_test.go`, `seed/seed_test.go`,
+  `tui/app/persist_test.go`). Don't add to either.
 - A renamed repo never heals by itself, because sync targets come from
   config; `doctor` and the `S` view say so.
 
