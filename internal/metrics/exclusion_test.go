@@ -499,3 +499,26 @@ func TestNoVisibleMembersIsEmptyNotAnError(t *testing.T) {
 			len(s.Dash.Rows), s.Dash.Matrix.Logins, s.Dash.Aging.Total, s.Dash.Punch.Total)
 	}
 }
+
+// Stated intent: hidden-member visibility is enforced inside PersonRepos and
+// PersonActivity, not left to their callers (GHS-7's goal). Each excluded
+// member has activity in the window that an unscoped query would return.
+func TestPersonQueriesRefuseExcludedMembers(t *testing.T) {
+	store, f, repoID := exclusionFixture(t)
+	addExcludedNoise(t, store, repoID)
+
+	for _, login := range []string{"carol", "Carol", "svc-bot", "renovate-team"} {
+		d, err := LoadPerson(store.DB, f, LastDays(30, fixedNow), login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Repos) != 0 {
+			t.Errorf("%s: repo rows %+v, want none", login, d.Repos)
+		}
+		for day, n := range d.Activity {
+			if n != 0 {
+				t.Errorf("%s: activity %v on day %d, want a flat line", login, n, day)
+			}
+		}
+	}
+}

@@ -154,3 +154,34 @@ func TestHidingDrilledMemberReturnsToTeam(t *testing.T) {
 		t.Errorf("route = %d after hiding the drilled member, want team", got)
 	}
 }
+
+// Stated intent: a roster typed with other capitals behaves like an exact one
+// (GHS-7's goal). The config says BOB; the cache, and so the table and the
+// drill-down, say bob.
+func TestRosterCapitalsInTheApp(t *testing.T) {
+	deps := testDeps(t)
+	deps.Team.Members[1].Login = "BOB" // shares its backing array with deps.Cfg
+	if _, _, err := deps.Store.MirrorTeam(deps.Team); err != nil {
+		t.Fatal(err)
+	}
+	m := teamWithRows(t, deps)
+
+	// A drill-down asked for under the roster's spelling, as one opened
+	// before the cache knew the account would be.
+	model, cmd := m.Update(pages.MemberChosenMsg{Login: "BOB"})
+	m = pump(t, model.(Model), cmd, func(m Model) bool { return m.nav.cur == routePerson })
+	if v := stripANSI(m.person.View()); m.person.Login != "bob" || !strings.Contains(v, "reviews 1 ") {
+		t.Errorf("drill-down of %q should read bob with his one review:\n%s", m.person.Login, v)
+	}
+
+	model, _ = m.Update(keyMembers)
+	m = model.(Model)
+	if v := stripANSI(m.View().Content); !strings.Contains(v, "▸ [x] BOB") {
+		t.Errorf("picker should open on the drilled member:\n%s", v)
+	}
+
+	model, _ = m.Update(overlays.MembersChosenMsg{Hidden: map[string]bool{"alice": false, "BOB": true}})
+	if got := model.(Model).nav.cur; got != routeTeam {
+		t.Errorf("route = %d after hiding the drilled member, want team", got)
+	}
+}

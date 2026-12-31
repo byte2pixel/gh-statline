@@ -244,3 +244,53 @@ func TestEmbeddedMigrationsHaveUniqueVersions(t *testing.T) {
 		seen[v] = name
 	}
 }
+
+// Stated intent: a cache written before 0004 upgrades, whatever it holds
+// (GHS-7's goal). One account under two spellings would fail the unique
+// index, and the cache with it.
+func TestLoginSpellingMigrationFoldsACache(t *testing.T) {
+	sqldb := bareDB(t)
+	released := map[string]string{}
+	for _, name := range []string{"0001_init.sql", "0002_exclusion_views.sql", "0003_review_facts.sql"} {
+		body, err := migrationFS.ReadFile("migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		released[name] = string(body)
+	}
+	if err := migrate(sqldb, migrations(released)); err != nil {
+		t.Fatal(err)
+	}
+	// The rows the released code wrote across a rename from octocat.
+	if _, err := sqldb.Exec(`
+		INSERT INTO users (login) VALUES ('octocat'), ('hubot'), ('OctoCat');
+		INSERT INTO repos (id, owner, name) VALUES (1, 'acme', 'api');
+		INSERT INTO pull_requests (id, repo_id, number, author_login, title, state, is_draft,
+		  created_at, updated_at, additions, deletions, changed_files, synced_at)
+		VALUES ('PR_1', 1, 1, 'octocat', 't', 'OPEN', 0, 0, 0, 0, 0, 0, 0),
+		       ('PR_2', 1, 2, 'hubot', 't', 'OPEN', 0, 0, 0, 0, 0, 0, 0);
+		INSERT INTO reviews (id, pr_id, author_login, state, submitted_at)
+		VALUES ('RV_1', 'PR_2', 'octocat', 'APPROVED', 0);
+		INSERT INTO issue_comments (id, pr_id, author_login, created_at)
+		VALUES ('IC_1', 'PR_2', 'octocat', 0)`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := migrate(sqldb, migrationFS); err != nil {
+		t.Fatal(err)
+	}
+
+	var got string
+	if err := sqldb.QueryRow(`SELECT group_concat(line) FROM (
+		SELECT 'user ' || login AS line FROM users
+		UNION ALL SELECT id || ' ' || author_login FROM pull_requests
+		UNION ALL SELECT id || ' ' || author_login FROM reviews
+		UNION ALL SELECT id || ' ' || author_login FROM issue_comments
+		ORDER BY 1)`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := "IC_1 OctoCat,PR_1 OctoCat,PR_2 hubot,RV_1 OctoCat,user OctoCat,user hubot"
+	if got != want {
+		t.Errorf("cache after the upgrade = %q, want %q", got, want)
+	}
+}

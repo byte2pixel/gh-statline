@@ -485,3 +485,36 @@ func TestMirrorBotGlobsFeedsTheViews(t *testing.T) {
 		t.Errorf("visible_members for the second team = %q, want %q", got, want)
 	}
 }
+
+// Stated intent: an account that changed only its capitals is one account
+// (GHS-7's goal). The metric queries compare logins exactly, so the cache
+// must hold the newest spelling everywhere.
+func TestSavePullRequestsKeepsOneSpellingPerAccount(t *testing.T) {
+	s := testStore(t)
+	repoID, err := s.UpsertRepo("acme", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := func(id string, number int, author string) PullRequest {
+		return PullRequest{
+			ID: id, RepoID: repoID, Number: number, Author: author, Title: "t", State: "OPEN",
+			Reviews:  []Review{{ID: "RV_" + id, Author: author, State: "COMMENTED"}},
+			Comments: []IssueComment{{ID: "IC_" + id, Author: author}},
+		}
+	}
+	// The second page is fetched after the rename.
+	for _, page := range []PullRequest{pr("PR_1", 1, "octocat"), pr("PR_2", 2, "OctoCat")} {
+		if err := s.SavePullRequests([]PullRequest{page}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, table := range []string{"pull_requests", "reviews", "issue_comments"} {
+		if n := count(t, s, `SELECT COUNT(*) FROM `+table+` WHERE author_login = 'OctoCat'`); n != 2 {
+			t.Errorf("%s: %d rows under OctoCat, want 2", table, n)
+		}
+	}
+	if n := count(t, s, `SELECT COUNT(*) FROM users`); n != 1 {
+		t.Errorf("users has %d rows, want the one account", n)
+	}
+}

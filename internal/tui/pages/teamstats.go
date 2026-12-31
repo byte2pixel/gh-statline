@@ -462,10 +462,11 @@ func (l *TeamStats) Scroll(delta int) {
 }
 
 // RowFor returns login's stat line, or a no-data sentinel row when the
-// login isn't in the current window's data.
+// login isn't in the current window's data. Capitals are ignored, as GitHub
+// ignores them.
 func (l *TeamStats) RowFor(login string) metrics.Row {
 	for _, r := range l.rows {
-		if r.Login == login {
+		if strings.EqualFold(r.Login, login) {
 			return r
 		}
 	}

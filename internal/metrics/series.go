@@ -108,10 +108,9 @@ type RepoBreakdown struct {
 }
 
 // PersonRepos breaks one member's window activity down per repo, ordered by
-// PRs opened descending; repos with zero activity are omitted.
+// PRs opened descending; repos with zero activity are omitted. A login the
+// team's views do not show has no rows.
 func PersonRepos(dbh *sql.DB, f Filter, w Window, login string) ([]RepoBreakdown, error) {
-	// The login is one the caller found in TeamStats, so it is visible by
-	// construction; the queries scope by it alone.
 	args := append(namedArgs(f, w), sql.Named("login", login))
 	byRepo := map[string]*RepoBreakdown{}
 	get := func(repo string) *RepoBreakdown {
@@ -129,7 +128,7 @@ func PersonRepos(dbh *sql.DB, f Filter, w Window, login string) ([]RepoBreakdown
 		       COUNT(CASE WHEN p.merged_at  >= :start AND p.merged_at  < :end THEN 1 END)
 		FROM pull_requests p
 		JOIN repos re ON re.id = p.repo_id` + teamRepos() + `
-		WHERE p.author_login = :login AND (p.created_at >= :start OR p.merged_at >= :start)` + repoScope() + `
+		WHERE` + oneMember("p.author_login") + ` AND (p.created_at >= :start OR p.merged_at >= :start)` + repoScope() + `
 		GROUP BY re.id`
 	rs, err := dbh.Query(q, args...)
 	if err != nil {
@@ -158,7 +157,7 @@ func PersonRepos(dbh *sql.DB, f Filter, w Window, login string) ([]RepoBreakdown
 		FROM reviews r
 		JOIN pull_requests p ON p.id = r.pr_id
 		JOIN repos re ON re.id = p.repo_id` + teamRepos() + `
-		WHERE r.author_login = :login AND r.author_login != p.author_login
+		WHERE` + oneMember("r.author_login") + ` AND r.author_login != p.author_login
 		  AND r.submitted_at >= :start AND r.submitted_at < :end` + repoScope() + `
 		GROUP BY re.id`
 	rs, err = dbh.Query(q, args...)
@@ -187,7 +186,7 @@ func PersonRepos(dbh *sql.DB, f Filter, w Window, login string) ([]RepoBreakdown
 		FROM issue_comments ic
 		JOIN pull_requests p ON p.id = ic.pr_id
 		JOIN repos re ON re.id = p.repo_id` + teamRepos() + `
-		WHERE ic.author_login = :login AND ic.author_login != p.author_login
+		WHERE` + oneMember("ic.author_login") + ` AND ic.author_login != p.author_login
 		  AND ic.created_at >= :start AND ic.created_at < :end` + repoScope() + `
 		GROUP BY re.id`
 	rs, err = dbh.Query(q, args...)
@@ -226,7 +225,8 @@ func sortBreakdowns(bs []RepoBreakdown) {
 }
 
 // PersonActivity returns one value per day: PRs opened plus reviews given,
-// a simple pulse line for sparklines.
+// a simple pulse line for sparklines. A login the team's views do not show
+// has a flat line.
 func PersonActivity(dbh *sql.DB, f Filter, w Window, login string) ([]float64, error) {
 	args := append(namedArgs(f, w), sql.Named("login", login))
 	start := time.Unix(w.Start, 0).UTC().Truncate(24 * time.Hour)
@@ -245,7 +245,7 @@ func PersonActivity(dbh *sql.DB, f Filter, w Window, login string) ([]float64, e
 	q := `
 		SELECT p.created_at
 		FROM pull_requests p` + teamRepos() + `
-		WHERE p.author_login = :login AND p.created_at >= :start AND p.created_at < :end` + repoScope()
+		WHERE` + oneMember("p.author_login") + ` AND p.created_at >= :start AND p.created_at < :end` + repoScope()
 	rs, err := dbh.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -267,7 +267,7 @@ func PersonActivity(dbh *sql.DB, f Filter, w Window, login string) ([]float64, e
 		SELECT r.submitted_at
 		FROM reviews r
 		JOIN pull_requests p ON p.id = r.pr_id` + teamRepos() + `
-		WHERE r.author_login = :login AND r.author_login != p.author_login
+		WHERE` + oneMember("r.author_login") + ` AND r.author_login != p.author_login
 		  AND r.submitted_at >= :start AND r.submitted_at < :end` + repoScope() + notThreadReply("r.id")
 	rs, err = dbh.Query(q, args...)
 	if err != nil {

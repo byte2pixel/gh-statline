@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -601,7 +602,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case personMsg:
 		m.loadErrs[srcPerson] = nil
-		m.person.SetData(msg.login, m.teamStats.RowFor(msg.login), msg.data.Repos, msg.data.Activity)
+		// The row's login, not the message's: the cache may have learned the
+		// account's capitals since this drill-down opened.
+		row := m.teamStats.RowFor(msg.login)
+		m.person.SetData(row.Login, row, msg.data.Repos, msg.data.Activity)
 		m.nav.cur = routePerson
 		return m, nil
 
@@ -1102,7 +1106,12 @@ func (m Model) setHidden(hidden map[string]bool) (tea.Model, tea.Cmd) {
 		m.err = fmt.Errorf("updating the cache's member list: %w", err)
 		return m, nil
 	}
-	if m.nav.cur == routePerson && hidden[m.person.Login] {
+	// The picker names members as the config does, the drill-down as the
+	// cache does, so the two may differ in capitals.
+	hidSubject := slices.ContainsFunc(members, func(mem config.Member) bool {
+		return mem.Hidden && strings.EqualFold(mem.Login, m.person.Login)
+	})
+	if m.nav.cur == routePerson && hidSubject {
 		m.nav.cur = routeTeam // the drill-down's subject just left every view
 	}
 	cmds := []tea.Cmd{m.reloadAll(), m.loadTrends()}

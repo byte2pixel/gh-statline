@@ -2,6 +2,7 @@ package overlays
 
 import (
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -42,7 +43,8 @@ func NewMemberPicker(th *theme.Theme, members []MemberChoice, login string) Memb
 	for i, m := range members {
 		names[i] = m.Login
 		checked[i] = !m.Hidden
-		if m.Login == login {
+		// login is spelled as the cache spells it, the config as typed.
+		if strings.EqualFold(m.Login, login) {
 			cursor = i
 		}
 	}
