@@ -244,6 +244,22 @@ func TestTrendsOmitsAnEmptyMoversSection(t *testing.T) {
 	}
 }
 
+// The heading over one week of coverage read "last 1 weeks", the same
+// wording bug as the trends page.
+func TestTrendsHeadingNamesASingleWeek(t *testing.T) {
+	d := metrics.TrendData{
+		Weeks: []time.Time{time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)},
+		Team: metrics.TeamTrend{
+			Opened: []int{3}, Merged: []int{2}, Reviews: []int{7}, Comments: []int{1},
+			Cycle: []time.Duration{2 * time.Hour}, TTFR: []time.Duration{30 * time.Minute},
+		},
+	}
+	got := Trends("acme", d, nil, nil)
+	if want := "## acme — Trends (last 1 week)\n"; !strings.HasPrefix(got, want) {
+		t.Errorf("one-week export should start with %q:\n%s", want, got)
+	}
+}
+
 // Every data row has to carry exactly as many cells as the header, or the
 // table renders ragged wherever it is pasted.
 func TestTrendsRowMatchesHeader(t *testing.T) {

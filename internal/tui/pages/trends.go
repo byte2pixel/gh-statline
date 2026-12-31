@@ -136,7 +136,7 @@ func (t *Trends) gridGeometry() (rowHs []int, ok bool) {
 
 func (t *Trends) coverageLine() string {
 	n := len(t.data.Weeks)
-	s := fmt.Sprintf(" %d weeks · %s → now", n, t.data.Weeks[0].Format("Jan 2"))
+	s := fmt.Sprintf(" %s · %s → now", metrics.FmtWeeks(n), t.data.Weeks[0].Format("Jan 2"))
 	if n < metrics.TrendWeeks {
 		s += " · history starts " + t.data.Weeks[0].Format("Jan 2") + ", deepening with each sync"
 	}

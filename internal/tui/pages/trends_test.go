@@ -259,3 +259,17 @@ func TestTrendsCoverageLineNamesAShortHistory(t *testing.T) {
 		t.Errorf("full-span coverage line is wrong:\n%s", full)
 	}
 }
+
+// One week of coverage read "1 weeks", a wording bug.
+func TestTrendsCoverageLineNamesASingleWeek(t *testing.T) {
+	view := plain(newTestTrends(100, 28, metrics.TrendData{
+		Weeks: []time.Time{exportDay(0)},
+		Team: metrics.TeamTrend{
+			Opened: []int{3}, Merged: []int{2}, Reviews: []int{7}, Comments: []int{1},
+			Cycle: []time.Duration{2 * time.Hour}, TTFR: []time.Duration{30 * time.Minute},
+		},
+	}).View())
+	if want := " 1 week · Jun 1 → now · history starts Jun 1, deepening with each sync"; !strings.Contains(view, want) {
+		t.Errorf("one-week coverage line missing %q:\n%s", want, view)
+	}
+}

@@ -111,7 +111,7 @@ func TrendsDoc(team string, d metrics.TrendData, risers, fallers []metrics.Mover
 	}
 	doc := Doc{
 		View:   "trends",
-		Title:  team + fmt.Sprintf(" — Trends (last %d weeks)", len(d.Weeks)),
+		Title:  team + fmt.Sprintf(" — Trends (last %s)", metrics.FmtWeeks(len(d.Weeks))),
 		Meta:   Meta{Team: team},
 		Sheets: []Sheet{weeks, movers},
 	}

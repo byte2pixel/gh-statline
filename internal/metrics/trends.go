@@ -10,6 +10,15 @@ import (
 // TrendWeeks is how many trailing 7-day buckets the Trends view shows.
 const TrendWeeks = 12
 
+// FmtWeeks names a span of weekly buckets. The trends page and its export
+// both print one, and a short history can leave a single bucket.
+func FmtWeeks(n int) string {
+	if n == 1 {
+		return "1 week"
+	}
+	return fmt.Sprintf("%d weeks", n)
+}
+
 const weekSecs = 7 * 86400
 
 // TrendData is everything the Trends view renders: fixed weekly buckets
