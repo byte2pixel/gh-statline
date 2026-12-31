@@ -17,7 +17,7 @@ import (
 
 var (
 	chartsLayout = [][]int{{0, 1, 2}, {3, 4, 5}, {6, 7, 8}}
-	trendsLayout = [][]int{{0, 1, 2}, {3, 4, 5}, {6}}
+	trendsLayout = [][]int{{0, 1, 2}, {3, 4, 5}, {6, 7}, {8}}
 )
 
 // stubCard renders a fixed number of wide lines: enough to exercise the
@@ -95,9 +95,9 @@ func TestGridNavigation(t *testing.T) {
 		g.focus = 3
 		walk(t, g, "h", []int{3}) // no wrap onto the row above
 	})
-	t.Run("full-width row lands on the center card above", func(t *testing.T) {
+	t.Run("rows of different widths", func(t *testing.T) {
 		g := stubGrid(t, trendsLayout, 3)
-		walk(t, g, "j,j,k,l,j,h,l,k", []int{3, 6, 4, 5, 6, 6, 6, 4})
+		walk(t, g, "j,j,j,h,l,k,k,h,j,h,k", []int{3, 6, 8, 8, 8, 7, 5, 4, 7, 6, 3})
 	})
 	t.Run("unbound keys fall through", func(t *testing.T) {
 		g := stubGrid(t, chartsLayout, 3)

@@ -371,10 +371,11 @@ func fillMedians(dbh *sql.DB, f Filter, w Window, rows map[string]*Row) error {
 	return nil
 }
 
-// approvalLag is one merged PR's approval-to-merge lag: the author and the
-// seconds from the last counted approval to the merge.
+// approvalLag is one merged PR's approval-to-merge lag: the author, the
+// merge instant, and the seconds from the last counted approval to it.
 type approvalLag struct {
 	Author string
+	Merged int64
 	Secs   int64
 }
 
@@ -388,7 +389,7 @@ type approvalLag struct {
 // teammate's approval still dates a visible member's merge.
 func approvalLags(dbh *sql.DB, f Filter, w Window) ([]approvalLag, error) {
 	q := `
-		SELECT p.author_login, p.merged_at - MAX(r.submitted_at)
+		SELECT p.author_login, p.merged_at, p.merged_at - MAX(r.submitted_at)
 		FROM pull_requests p` + teamRepos() + `
 		JOIN reviews r ON r.pr_id = p.id AND r.author_login != p.author_login
 		  AND r.state = 'APPROVED' AND r.submitted_at <= p.merged_at` +
@@ -404,7 +405,7 @@ func approvalLags(dbh *sql.DB, f Filter, w Window) ([]approvalLag, error) {
 	var out []approvalLag
 	for rs.Next() {
 		var s approvalLag
-		if err := rs.Scan(&s.Author, &s.Secs); err != nil {
+		if err := rs.Scan(&s.Author, &s.Merged, &s.Secs); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

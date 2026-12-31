@@ -199,6 +199,13 @@ func TestThreadRepliesCountOnceAsComments(t *testing.T) {
 		t.Errorf("trend comments moved: alice %v → %v, bob %v → %v", ba.Comments, ta.Comments, bb.Comments, tb.Comments)
 	}
 
+	// Approval-to-merge reads approvals alone, which no reply is: PR_A's
+	// merge is 12h after bob's, before and after.
+	if before.Trend.Team.ApprMerge[wk(9)] != 12*time.Hour || !reflect.DeepEqual(before.Trend.Team.ApprMerge, after.Trend.Team.ApprMerge) {
+		t.Errorf("weekly approval-to-merge = %v → %v, want 12h in week %d, unmoved",
+			before.Trend.Team.ApprMerge, after.Trend.Team.ApprMerge, wk(9))
+	}
+
 	// Person drill-down for alice: one repo, 4 → 3 reviews, 4 comments both
 	// times; the activity pulse is 1 open + reviews.
 	if len(after.Repos) != 1 || after.Repos[0].ReviewsGiven != 3 || after.Repos[0].CommentsGiven != 4 {

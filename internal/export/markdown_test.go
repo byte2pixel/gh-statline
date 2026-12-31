@@ -196,8 +196,10 @@ func TestTrendsGolden(t *testing.T) {
 			Reviews:  []int{7, 9, 8},
 			Comments: []int{1, 0, 2},
 			// The last week has no samples: 0 is the sentinel, not a duration.
-			Cycle: []time.Duration{2 * time.Hour, 3*time.Hour + 30*time.Minute, 0},
-			TTFR:  []time.Duration{30 * time.Minute, 45 * time.Minute, 0},
+			Cycle:     []time.Duration{2 * time.Hour, 3*time.Hour + 30*time.Minute, 0},
+			TTFR:      []time.Duration{30 * time.Minute, 45 * time.Minute, 0},
+			Closed:    []int{1, 0, 2},
+			ApprMerge: []time.Duration{20 * time.Minute, 90 * time.Minute, 0},
 		},
 	}
 	risers := []metrics.Mover{{
@@ -209,11 +211,11 @@ func TestTrendsGolden(t *testing.T) {
 
 	want := `## acme — Trends (last 3 weeks)
 
-| Week | Opened | Merged | Reviews | Comments | Cycle p50 | TTFR p50 |
-|---|---:|---:|---:|---:|---:|---:|
-| 2026-06-01 | 3 | 2 | 7 | 1 | 2.0h | 30m |
-| 2026-06-08 | 5 | 4 | 9 | 0 | 3.5h | 45m |
-| 2026-06-15 | 4 | 3 | 8 | 2 | – | – |
+| Week | Opened | Merged | Reviews | Comments | Cycle p50 | TTFR p50 | Closed unmerged | Approval to merge p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-06-01 | 3 | 2 | 7 | 1 | 2.0h | 30m | 1 | 20m |
+| 2026-06-08 | 5 | 4 | 9 | 0 | 3.5h | 45m | 0 | 1.5h |
+| 2026-06-15 | 4 | 3 | 8 | 2 | – | – | 2 | – |
 
 ### Movers
 
@@ -233,13 +235,14 @@ func TestTrendsOmitsAnEmptyMoversSection(t *testing.T) {
 		Team: metrics.TeamTrend{
 			Opened: []int{0}, Merged: []int{0}, Reviews: []int{0}, Comments: []int{0},
 			Cycle: []time.Duration{0}, TTFR: []time.Duration{0},
+			Closed: []int{0}, ApprMerge: []time.Duration{0},
 		},
 	}
 	got := Trends("acme", d, nil, nil)
 	if strings.Contains(got, "Movers") {
 		t.Errorf("empty movers list still printed its heading:\n%s", got)
 	}
-	if !strings.HasSuffix(got, "| 2026-06-01 | 0 | 0 | 0 | 0 | – | – |\n") {
+	if !strings.HasSuffix(got, "| 2026-06-01 | 0 | 0 | 0 | 0 | – | – | 0 | – |\n") {
 		t.Errorf("document should end with the last data row:\n%s", got)
 	}
 }
@@ -252,6 +255,7 @@ func TestTrendsHeadingNamesASingleWeek(t *testing.T) {
 		Team: metrics.TeamTrend{
 			Opened: []int{3}, Merged: []int{2}, Reviews: []int{7}, Comments: []int{1},
 			Cycle: []time.Duration{2 * time.Hour}, TTFR: []time.Duration{30 * time.Minute},
+			Closed: []int{1}, ApprMerge: []time.Duration{20 * time.Minute},
 		},
 	}
 	got := Trends("acme", d, nil, nil)
@@ -268,6 +272,7 @@ func TestTrendsRowMatchesHeader(t *testing.T) {
 		Team: metrics.TeamTrend{
 			Opened: []int{1}, Merged: []int{1}, Reviews: []int{1}, Comments: []int{1},
 			Cycle: []time.Duration{time.Hour}, TTFR: []time.Duration{time.Minute},
+			Closed: []int{1}, ApprMerge: []time.Duration{time.Hour},
 		},
 	}
 	lines := strings.Split(strings.TrimSpace(Trends("acme", d, nil, nil)), "\n")

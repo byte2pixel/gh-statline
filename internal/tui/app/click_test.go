@@ -51,12 +51,14 @@ func threeWeekTrends() metrics.TrendData {
 		Weeks: []time.Time{day(0), day(7), day(14)},
 		Team: metrics.TeamTrend{
 			Opened: []int{3, 5, 4}, Merged: []int{2, 4, 3}, Reviews: []int{7, 9, 8}, Comments: []int{1, 0, 2},
-			Cycle: []time.Duration{2 * time.Hour, 0, 45 * time.Minute},
-			TTFR:  []time.Duration{30 * time.Minute, 0, time.Hour},
+			Cycle:     []time.Duration{2 * time.Hour, 0, 45 * time.Minute},
+			TTFR:      []time.Duration{30 * time.Minute, 0, time.Hour},
+			Closed:    []int{0, 1, 1},
+			ApprMerge: []time.Duration{3 * time.Hour, 0, 20 * time.Minute},
 		},
 		Members: []metrics.MemberTrend{{
 			Login: "alice", Opened: []int{1, 2, 2}, Merged: []int{1, 1, 1},
-			Reviews: []int{2, 3, 3}, Comments: []int{0, 0, 1},
+			Reviews: []int{2, 3, 3}, Comments: []int{0, 0, 1}, Closed: []int{0, 1, 1},
 		}},
 	}
 }

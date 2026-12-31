@@ -233,6 +233,13 @@ func TestExclusionFixtureBaseline(t *testing.T) {
 	if len(s.Trend.Weeks) != TrendWeeks || len(s.Trend.Members) != 2 {
 		t.Errorf("trend baseline: %d weeks, %d members", len(s.Trend.Weeks), len(s.Trend.Members))
 	}
+	// alice's merge is the one approved one, and nothing is abandoned.
+	if got := s.Trend.Team.ApprMerge[wk(9)]; got != 12*time.Hour {
+		t.Errorf("weekly approval-to-merge baseline = %v, want 12h", got)
+	}
+	if got := sum(s.Trend.Team.Closed); got != 0 {
+		t.Errorf("weekly closed baseline = %d, want 0", got)
+	}
 	if s.Dash.Aging.Total != 0 {
 		t.Errorf("aging baseline lists %d open PRs, want none", s.Dash.Aging.Total)
 	}
@@ -403,6 +410,9 @@ func TestHiddenApproverDatesTheApprovalToMergeLag(t *testing.T) {
 	}
 	if got := after.Dash.Tiles.ApprMerge; got != 2*time.Hour {
 		t.Errorf("team approval-to-merge = %v, want 2h", got)
+	}
+	if got := after.Trend.Team.ApprMerge[wk(9)]; got != 2*time.Hour {
+		t.Errorf("weekly approval-to-merge = %v, want 2h", got)
 	}
 	// The lag is the only number that moves: the approval is carol's, and
 	// giving it is not counted for her anywhere.

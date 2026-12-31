@@ -506,16 +506,34 @@ func TestTrendSeriesHonoursRepoIDs(t *testing.T) {
 	withSlowWebPRs(t, store, repoIDs)
 	withSyncState(t, store, repoIDs, 30)
 
+	// One abandoned PR in api and two in web, opened before the first
+	// plotted week and closed in week 3.
+	closed := fixedNow.Unix() - 2*day
+	var abandoned []db.PullRequest
+	for i, repo := range []string{"acme/api", "acme/web", "acme/web"} {
+		abandoned = append(abandoned, db.PullRequest{
+			ID: fmt.Sprintf("GONE_%d", i), RepoID: repoIDs[repo], Number: 40 + i, Author: "alice", Title: "abandoned",
+			State: "CLOSED", CreatedAt: fixedNow.Unix() - 40*day, ClosedAt: &closed, UpdatedAt: closed,
+			Additions: 5, Deletions: 5, ChangedFiles: 1,
+		})
+	}
+	if err := store.SavePullRequests(abandoned); err != nil {
+		t.Fatal(err)
+	}
+
 	cases := []struct {
 		name                      string
 		f                         Filter
 		opened, reviews, comments int
 		cycleWeek3, ttfrWeek2     time.Duration
 		aliceOpened, bobReviews   int
+		closed                    int
+		// bob approves the slow web PRs a day before their week-3 merge.
+		apprWeek3 time.Duration
 	}{
-		{"unfiltered", repoFilter(teamID), 4, 4, 4, 72 * time.Hour, 12 * time.Hour, 4, 4},
-		{"api only", repoFilter(teamID, repoIDs["acme/api"]), 1, 1, 2, 0, 12 * time.Hour, 1, 1},
-		{"web only", repoFilter(teamID, repoIDs["acme/web"]), 3, 3, 2, 72 * time.Hour, 48 * time.Hour, 3, 3},
+		{"unfiltered", repoFilter(teamID), 4, 4, 4, 72 * time.Hour, 12 * time.Hour, 4, 4, 3, 24 * time.Hour},
+		{"api only", repoFilter(teamID, repoIDs["acme/api"]), 1, 1, 2, 0, 12 * time.Hour, 1, 1, 1, 0},
+		{"web only", repoFilter(teamID, repoIDs["acme/web"]), 3, 3, 2, 72 * time.Hour, 48 * time.Hour, 3, 3, 2, 24 * time.Hour},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -543,6 +561,12 @@ func TestTrendSeriesHonoursRepoIDs(t *testing.T) {
 			}
 			if d.Team.TTFR[2] != c.ttfrWeek2 {
 				t.Errorf("week-2 ttfr = %v, want %v", d.Team.TTFR[2], c.ttfrWeek2)
+			}
+			if got := d.Team.Closed[3]; got != c.closed || sum(d.Team.Closed) != c.closed {
+				t.Errorf("team closed = %v, want %d in week 3 alone", d.Team.Closed, c.closed)
+			}
+			if d.Team.ApprMerge[3] != c.apprWeek3 {
+				t.Errorf("week-3 approval-to-merge = %v, want %v", d.Team.ApprMerge[3], c.apprWeek3)
 			}
 			members := map[string]MemberTrend{}
 			for _, m := range d.Members {

@@ -70,6 +70,8 @@ var trendWeekColumns = []Column{
 	num("comments_given", "Comments"),
 	num("cycle_time_p50_seconds", "Cycle p50"),
 	num("ttfr_p50_seconds", "TTFR p50"),
+	num("prs_closed_unmerged", "Closed unmerged"),
+	num("approval_to_merge_p50_seconds", "Approval to merge p50"),
 }
 
 // pct_change is null exactly when is_new is true: a percentage from a zero
@@ -94,6 +96,7 @@ func TrendsDoc(team string, d metrics.TrendData, risers, fallers []metrics.Mover
 			Num(d.Team.Opened[i]), Num(d.Team.Merged[i]),
 			Num(d.Team.Reviews[i]), Num(d.Team.Comments[i]),
 			Dur(d.Team.Cycle[i]), Dur(d.Team.TTFR[i]),
+			Num(d.Team.Closed[i]), Dur(d.Team.ApprMerge[i]),
 		})
 	}
 	movers := Sheet{Key: "movers", Columns: moverColumns, Scope: ScopeMachine}

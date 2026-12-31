@@ -41,7 +41,7 @@ func (s styleCtx) good() lipgloss.Style  { return lipgloss.NewStyle().Foreground
 func (s styleCtx) bad() lipgloss.Style   { return lipgloss.NewStyle().Foreground(s.th.Bad) }
 
 // mark styles a series slot: the four fixed series roles, then the chrome
-// colors for anything past them (the trend latency cards).
+// colors for anything past them (the trend cards from the fifth on).
 func (s styleCtx) mark(slot int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(s.markColor(slot))
 }
@@ -254,7 +254,8 @@ func (g *cardGrid[C]) moveCol(delta int) {
 
 // moveRow moves the focus to the row above or below, landing on the card
 // under the center of the current one: the same column between equal
-// rows, the middle card above a full-width one.
+// rows. Above a full-width one that is the middle card, or the right-hand
+// card of two.
 func (g *cardGrid[C]) moveRow(delta int) {
 	row, col := g.position(g.focus)
 	next := row + delta
@@ -349,14 +350,23 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 	// line would make the card taller than budgeted and clip the footer.
 	guard := lipgloss.NewStyle().MaxWidth(innerW)
 	contentH := innerH + 1 // title line + body
+	var body string
+	// A three-line box has room for its heading alone, and lipgloss reads
+	// MaxHeight(0) as no limit.
+	if innerH > 0 {
+		body = cd.body(ctx, innerW, innerH, false)
+	}
 	var content string
-	if body := cd.body(ctx, innerW, innerH, false); body != "" {
+	switch {
+	case body != "":
 		content = lipgloss.JoinVertical(lipgloss.Left,
 			guard.Render(title+head), guard.MaxHeight(innerH).Render(body))
-	} else {
+	case innerH > 0:
 		// Only the heading says the card is empty, so on a narrow terminal it
 		// wraps into the unused body lines instead of being cut off.
 		content = lipgloss.NewStyle().Width(innerW).MaxHeight(contentH).Render(title + head)
+	default:
+		content = guard.Render(title + head)
 	}
 	// Pad to exactly contentH lines so cards in a row box equally.
 	if n := lipgloss.Height(content); n < contentH {

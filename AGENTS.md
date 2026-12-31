@@ -184,8 +184,8 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   narrows rows with `WHERE (p.created_at >= :start OR ...)`. A count keyed on
   another timestamp must extend that clause, or rows created before the
   window are silently missed. It compiles and returns wrong numbers.
-  `fillPRCounts` covers `created_at`, `merged_at` and `closed_at`;
-  `fillMedians`, `Throughput`, `TrendSeries` and `PersonRepos` cover only the
+  `fillPRCounts` and `TrendSeries` cover `created_at`, `merged_at` and
+  `closed_at`; `fillMedians`, `Throughput` and `PersonRepos` cover only the
   first two.
 
 ## Metric definitions (read before touching metrics)
@@ -225,8 +225,10 @@ agreeing.
   value. No data is `0` for `CycleTimeP50`, `TTFRP50` and `ApprMergeP50`, and
   `-1` for `SizeP50`.
 - **Trends** use fixed 7-day buckets ending now, independent of the UI
-  window. `Movers` flags `prior == 0` as `IsNew` (no percentage, ranked first
-  by volume); its volume floors (`moverFloor`) are load-bearing for the UI.
+  window, and each week takes the attribution above. `Movers` flags
+  `prior == 0` as `IsNew` (no percentage, ranked first by volume).
+  `metricDefs` holds each mover metric's label, whether more is worse, and
+  its volume floor; the floors are load-bearing for the UI.
 
 ## Change process
 
@@ -280,9 +282,13 @@ agreeing.
 5. `tui/pages/charts.go` for the stat tile, `deltas.go` for its delta colour
    (`deltaBurden` when more is bad), `person.go` for the drill-down;
    `charts_test.go` and `person_test.go`.
-6. `metrics/trends.go`, `trends_test.go`, `tui/pages/trends.go`,
-   `trendcards.go` and `trendWeekColumns` in `export/views.go` if it belongs
-   in Trends; if not, say in the PR that Trends leaves it out.
+6. If it belongs in Trends: its weekly series on `TeamTrend` in
+   `metrics/trends.go`, and for a count the movers should rank, a series on
+   `MemberTrend`, a `Metric` constant and its `metricDefs` row; then
+   `trends_test.go`, the card in `tui/pages/trends.go` and `trendcards.go`,
+   `trendWeekColumns` in `export/views.go` and the card's key in
+   `tui/pages/cardexport_test.go`. If not, say in the PR that Trends leaves
+   it out.
 7. `go test ./internal/seed -run Golden -update`, and check that existing
    columns under `seed/testdata` are unchanged. Teach `seed/seed.go` any data
    the metric needs.
@@ -367,7 +373,6 @@ agreeing.
 
 Current as of this writing; delete an entry when you fix it.
 
-- Trends has no series for closed-unmerged PRs or approval-to-merge lag.
 - No clock seam in `cmd/sync.go` or `cmd/seed.go`. Don't add to them.
 - A renamed repo never heals by itself, because sync targets come from
   config; `doctor` and the `S` view say so.

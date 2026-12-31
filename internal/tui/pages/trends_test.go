@@ -26,21 +26,25 @@ func bigTrendData(n int) metrics.TrendData {
 	d := metrics.TrendData{
 		Weeks: make([]time.Time, weeks),
 		Team: metrics.TeamTrend{Opened: zero(), Merged: zero(), Reviews: zero(), Comments: zero(),
-			Cycle: make([]time.Duration, weeks), TTFR: make([]time.Duration, weeks)},
+			Cycle: make([]time.Duration, weeks), TTFR: make([]time.Duration, weeks),
+			Closed: zero(), ApprMerge: make([]time.Duration, weeks)},
 	}
 	for w := range d.Weeks {
 		d.Weeks[w] = start.AddDate(0, 0, 7*w)
 		d.Team.Cycle[w] = time.Duration(w+1) * time.Hour
 		d.Team.TTFR[w] = time.Duration(w+1) * 30 * time.Minute
+		d.Team.ApprMerge[w] = time.Duration(w+1) * 20 * time.Minute
 	}
 	for m := 0; m < n; m++ {
 		mt := metrics.MemberTrend{Login: fmt.Sprintf("m%02d", m),
-			Opened: zero(), Merged: zero(), Reviews: zero(), Comments: zero()}
+			Opened: zero(), Merged: zero(), Reviews: zero(), Comments: zero(), Closed: zero()}
 		for w := 0; w < weeks; w++ {
 			mt.Opened[w] = 1 + (m+w)%3
 			mt.Merged[w] = (m * w) % 2
 			mt.Reviews[w] = (m + 2*w) % 4
 			mt.Comments[w] = (3*m + w) % 5
+			mt.Closed[w] = (m + w) % 5 / 4
+			d.Team.Closed[w] += mt.Closed[w]
 			d.Team.Opened[w] += mt.Opened[w]
 			d.Team.Merged[w] += mt.Merged[w]
 			d.Team.Reviews[w] += mt.Reviews[w]
@@ -61,11 +65,19 @@ func newTestTrends(w, h int, d metrics.TrendData) *Trends {
 
 // The grid must never exceed the size it was given, whatever the terminal.
 func TestTrendsGridFitsExactly(t *testing.T) {
-	titles := []string{"PRs opened", "Merged", "Reviews", "Comments", "Cycle p50", "TTFR p50", "Movers"}
-	for _, tc := range []struct{ w, h int }{
-		{80, 21}, {100, 25}, {120, 35}, {80, 13}, {60, 20}, {80, 10},
+	titles := []string{"PRs opened", "Merged", "Reviews", "Comments", "Cycle p50", "TTFR p50",
+		"Abandoned PRs", "Appr→merge p50", "Movers"}
+	// axes counts the cards with room for a chart over its date line: a card
+	// of five lines or more.
+	for _, tc := range []struct{ w, h, axes int }{
+		{80, 21, 6}, {100, 25, 8}, {120, 35, 8}, {80, 13, 0}, {80, 17, 0}, {60, 20, 3}, {80, 10, 0},
 	} {
-		view := newTestTrends(tc.w, tc.h, bigTrendData(40)).View()
+		data := bigTrendData(40)
+		view := newTestTrends(tc.w, tc.h, data).View()
+		axis := regexp.MustCompile(data.Weeks[0].Format("Jan 2") + ` +now`)
+		if got := len(axis.FindAllString(plain(view), -1)); got != tc.axes {
+			t.Errorf("%dx%d: %d date axes, want %d", tc.w, tc.h, got, tc.axes)
+		}
 		if got := lipgloss.Height(view); got > tc.h {
 			t.Errorf("(%d×%d): view is %d lines tall, budget %d", tc.w, tc.h, got, tc.h)
 		}
@@ -115,13 +127,13 @@ func TestTrendsFullscreenScrollsToLastMember(t *testing.T) {
 }
 
 // The movers card takes the whole bottom row; focus moves through it and
-// back up to the middle card.
+// back up to the right-hand card of the two above.
 func TestTrendsNavigationMoversRow(t *testing.T) {
 	tr := newTestTrends(100, 28, bigTrendData(5))
 	for _, step := range []struct {
 		k    string
 		want int
-	}{{"j", 3}, {"j", 6}, {"h", 6}, {"l", 6}, {"k", 4}, {"l", 5}, {"j", 6}} {
+	}{{"j", 3}, {"j", 6}, {"l", 7}, {"j", 8}, {"h", 8}, {"l", 8}, {"k", 7}, {"k", 5}, {"j", 7}, {"j", 8}} {
 		tr.HandleKey(press(step.k))
 		if tr.grid.focus != step.want {
 			t.Errorf("after %q: focus = %d, want %d", step.k, tr.grid.focus, step.want)
@@ -184,19 +196,21 @@ func TestMoverSparklinesFollowTypedMetric(t *testing.T) {
 	zero := series(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	d := bigTrendData(0)
 	d.Members = []metrics.MemberTrend{
-		{Login: "ramp", Opened: zero, Merged: zero, Comments: zero,
+		{Login: "ramp", Opened: zero, Merged: zero, Comments: zero, Closed: zero,
 			Reviews: series(0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3)}, // new riser
-		{Login: "drop", Merged: zero, Reviews: zero, Comments: zero,
+		{Login: "drop", Merged: zero, Reviews: zero, Comments: zero, Closed: zero,
 			Opened: series(5, 5, 5, 5, 5, 5, 5, 5, 1, 0, 0, 0)}, // -95% faller
-		{Login: "chat", Opened: zero, Merged: zero, Reviews: zero,
+		{Login: "chat", Opened: zero, Merged: zero, Reviews: zero, Closed: zero,
 			Comments: series(2, 2, 2, 2, 2, 2, 2, 2, 8, 8, 8, 8)}, // +300% riser
-		{Login: "ship", Opened: zero, Reviews: zero, Comments: zero,
+		{Login: "ship", Opened: zero, Reviews: zero, Comments: zero, Closed: zero,
 			Merged: series(1, 1, 1, 1, 4, 4, 4, 4, 2, 2, 2, 2)}, // -50% faller
+		{Login: "bail", Opened: zero, Merged: zero, Reviews: zero, Comments: zero,
+			Closed: series(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1)}, // new riser
 	}
 	risers, fallers := metrics.Movers(d.Members, 0)
 	movers := slices.Concat(risers, fallers)
-	if len(movers) != 4 {
-		t.Fatalf("fixture yields %d movers, want 4: %+v", len(movers), movers)
+	if len(movers) != 5 {
+		t.Fatalf("fixture yields %d movers, want 5: %+v", len(movers), movers)
 	}
 
 	tr := newTestTrends(120, 40, d)
@@ -267,6 +281,7 @@ func TestTrendsCoverageLineNamesASingleWeek(t *testing.T) {
 		Team: metrics.TeamTrend{
 			Opened: []int{3}, Merged: []int{2}, Reviews: []int{7}, Comments: []int{1},
 			Cycle: []time.Duration{2 * time.Hour}, TTFR: []time.Duration{30 * time.Minute},
+			Closed: []int{1}, ApprMerge: []time.Duration{20 * time.Minute},
 		},
 	}).View())
 	if want := " 1 week · Jun 1 → now · history starts Jun 1, deepening with each sync"; !strings.Contains(view, want) {
@@ -286,5 +301,52 @@ func TestTrendsMoversUnlockMessageShowsOnce(t *testing.T) {
 	tr.grid.openFull("movers")
 	if view := plain(tr.View()); strings.Count(view, msg) != 1 {
 		t.Errorf("fullscreen shows %q %d times, want once:\n%s", msg, strings.Count(view, msg), view)
+	}
+}
+
+// Stated intent: a count of something unwanted is coloured as the dashboard
+// colours it (AGENTS.md, deltaBurden), so more abandoned PRs reads as bad
+// news in the card's headline and in the movers, whichever way the arrow
+// points.
+func TestAbandonedRiseReadsAsBadNews(t *testing.T) {
+	d := bigTrendData(0)
+	d.Team.Closed = []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3}
+	zero := make([]int, 12)
+	// One abandoned in the prior four weeks, four in the recent four.
+	d.Members = []metrics.MemberTrend{{Login: "bail", Opened: zero, Merged: zero, Reviews: zero, Comments: zero,
+		Closed: []int{0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1}}}
+	tr := newTestTrends(120, 40, d)
+	ctx := tr.ctx()
+
+	want := lipgloss.NewStyle().Foreground(ctx.th.Bad).Render("▲200%")
+	if got := latestWoW(ctx, metrics.MetricClosed); !strings.Contains(got, want) {
+		t.Errorf("headline = %q, want the rise in the bad colour", got)
+	}
+
+	for _, c := range []struct {
+		m    metrics.Mover
+		want lipgloss.Style
+	}{
+		{metrics.Mover{Login: "a", Metric: metrics.MetricClosed, Recent: 4, IsNew: true}, ctx.bad()},
+		{metrics.Mover{Login: "a", Metric: metrics.MetricClosed, Prior: 8, Recent: 2, Pct: -75}, ctx.good()},
+		{metrics.Mover{Login: "a", Metric: metrics.MetricMerged, Prior: 2, Recent: 8, Pct: 300}, ctx.good()},
+	} {
+		if line := moverLine(ctx, c.m, 6, false); !strings.HasPrefix(line, c.want.Render(c.m.Arrow())) {
+			t.Errorf("%s %s: arrow has the wrong colour: %q", c.m.Metric, c.m.ChangeLabel(), line)
+		}
+	}
+
+	// Fullscreen: the headings say which way, and leave good or bad to the rows.
+	full := trendMoversCard{}.body(ctx, 100, 30, true)
+	for _, heading := range []string{"▲ Risers", "▼ Fallers"} {
+		if !strings.Contains(full, ctx.label().Render(heading)) {
+			t.Errorf("%q is not in the neutral label style:\n%q", heading, full)
+		}
+	}
+	card := trendCountCard{k: "abandoned", name: "Abandoned PRs", slot: 6, metric: metrics.MetricClosed}
+	rows := card.memberRows(ctx, 100, 4, ctx.mark(card.slot))
+	rose := lipgloss.NewStyle().Foreground(ctx.th.Bad).Render("▲300%")
+	if len(rows) != 1 || !strings.Contains(rows[0], rose) {
+		t.Errorf("per-member change = %q, want the rise in the bad colour", rows)
 	}
 }

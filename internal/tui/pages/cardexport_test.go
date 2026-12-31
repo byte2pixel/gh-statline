@@ -74,16 +74,18 @@ func exportTrends() metrics.TrendData {
 	return metrics.TrendData{
 		Weeks: []time.Time{exportDay(0), exportDay(7), exportDay(14)},
 		Team: metrics.TeamTrend{
-			Opened:   []int{3, 5, 4},
-			Merged:   []int{2, 4, 3},
-			Reviews:  []int{7, 9, 8},
-			Comments: []int{1, 0, 2},
-			Cycle:    []time.Duration{2 * time.Hour, 0, 45 * time.Minute},
-			TTFR:     []time.Duration{30 * time.Minute, 0, time.Hour},
+			Opened:    []int{3, 5, 4},
+			Merged:    []int{2, 4, 3},
+			Reviews:   []int{7, 9, 8},
+			Comments:  []int{1, 0, 2},
+			Cycle:     []time.Duration{2 * time.Hour, 0, 45 * time.Minute},
+			TTFR:      []time.Duration{30 * time.Minute, 0, time.Hour},
+			Closed:    []int{0, 2, 1},
+			ApprMerge: []time.Duration{3 * time.Hour, 0, 20 * time.Minute},
 		},
 		Members: []metrics.MemberTrend{{
 			Login: "alice", Opened: []int{1, 2, 2}, Merged: []int{1, 1, 1},
-			Reviews: []int{2, 3, 3}, Comments: []int{0, 0, 1},
+			Reviews: []int{2, 3, 3}, Comments: []int{0, 0, 1}, Closed: []int{0, 1, 0},
 		}},
 	}
 }
@@ -247,12 +249,20 @@ func TestTrendDurationCardExports(t *testing.T) {
 	assertTable(t, trendsExport(t, "ttfr"), "TTFR p50 — weekly trend",
 		[]string{"Week", "TTFR p50"},
 		[][]string{{"2026-06-01", "30m"}, {"2026-06-08", "–"}, {"2026-06-15", "60m"}})
+
+	assertTable(t, trendsExport(t, "apprmerge"), "Appr→merge p50 — weekly trend",
+		[]string{"Week", "Appr→merge p50"},
+		[][]string{{"2026-06-01", "3.0h"}, {"2026-06-08", "–"}, {"2026-06-15", "20m"}})
 }
 
 func TestTrendCountCardExport(t *testing.T) {
 	assertTable(t, trendsExport(t, "opened"), "PRs opened — weekly trend",
 		[]string{"Week", "PRs opened"},
 		[][]string{{"2026-06-01", "3"}, {"2026-06-08", "5"}, {"2026-06-15", "4"}})
+
+	assertTable(t, trendsExport(t, "abandoned"), "Abandoned PRs — weekly trend",
+		[]string{"Week", "Abandoned PRs"},
+		[][]string{{"2026-06-01", "0"}, {"2026-06-08", "2"}, {"2026-06-15", "1"}})
 }
 
 // PR titles come from the GitHub API and routinely contain pipes, which
@@ -303,7 +313,7 @@ func TestEveryCardExportIsRectangular(t *testing.T) {
 	} {
 		t.Run("charts/"+key, func(t *testing.T) { check(t, chartsExport(t, key)) })
 	}
-	for _, key := range []string{"opened", "merged", "reviews", "comments", "cycle", "ttfr", "movers"} {
+	for _, key := range []string{"opened", "merged", "reviews", "comments", "cycle", "ttfr", "abandoned", "apprmerge", "movers"} {
 		t.Run("trends/"+key, func(t *testing.T) { check(t, trendsExport(t, key)) })
 	}
 }
