@@ -74,19 +74,12 @@ func Markdown(d Doc) string {
 	return b.String()
 }
 
-// mdValue is a cell for a reader: durations in the app's vocabulary, the
-// no-data dash for an absent value.
+// mdValue is a cell for a Markdown table; only text needs escaping.
 func mdValue(c Cell) string {
-	switch c.kind {
-	case kindText:
+	if c.kind == kindText {
 		return mdCell(c.text)
-	case kindDur:
-		return metrics.FmtDur(c.dur)
-	case kindNone:
-		return "–"
-	default:
-		return c.plain()
 	}
+	return c.Display()
 }
 
 // TeamStats renders the stat lines as a GitHub-flavored Markdown table.

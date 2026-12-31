@@ -113,6 +113,31 @@ func TestSortKeysEmitSortChanged(t *testing.T) {
 	}
 }
 
+// Stated intent: saved sort keys stay as they are, since config ui.sort
+// holds them. Stepping right through a full-width table saves each in turn.
+func TestSavedSortKeys(t *testing.T) {
+	th := theme.New(true)
+	l := NewTeamStats(&th, keys.Default(), "member")
+	l.SetSize(120, 20)
+
+	want := []string{
+		"prs_opened", "prs_merged", "abandoned", "reviews", "approved", "commented",
+		"changes_req", "dismissed", "cycle", "appr_merge", "ttfr", "c_given", "c_recv",
+		"size", "member",
+	}
+	var got []string
+	for range want {
+		msg, ok := l.Update(keyText("l"))().(SortChangedMsg)
+		if !ok {
+			t.Fatal("sort-right did not announce the change")
+		}
+		got = append(got, msg.Key)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("sort keys left to right =\n%v\nwant\n%v", got, want)
+	}
+}
+
 // A restored "member" sort must start ascending, matching what moveSort
 // would have set when the user picked the column in the previous session.
 func TestNewTeamStatsMemberSortAscends(t *testing.T) {

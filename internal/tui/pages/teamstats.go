@@ -19,87 +19,28 @@ import (
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
 
-// colDef describes one team stats column: how to render a cell, how to
-// sort by it, and how reluctantly it is dropped on narrow terminals.
+// colDef is one export.TeamColumn as the page lays it out. The page holds its
+// own copy because the member width follows the data.
 type colDef struct {
-	key string
-	// export is the column's machine key in export.teamColumns, where its
-	// one-line definition is declared (#121). key itself cannot change: it
-	// is what config ui.sort stores.
+	key string // what config ui.sort stores
+	// export is the column's machine key, which export.TeamColumnDoc looks up.
 	export   string
 	title    string
 	width    int
-	priority int // 0 is never dropped; higher priorities disappear first
-	value    func(r metrics.Row) string
-	less     func(a, b metrics.Row) bool
-	// noData marks rows this column has nothing to show for. They sort last
-	// whichever way the column is sorted, so flipping direction never
-	// promotes a screen of dashes over the members who have numbers.
-	noData func(r metrics.Row) bool
+	priority int // see export.PageColumn
+	cell     func(metrics.Row) export.Cell
 }
 
 func columns() []colDef {
-	num := func(v int) string { return fmt.Sprintf("%d", v) }
-	return []colDef{
-		{key: "member", export: "login", title: "Member", width: 12, priority: 0,
-			value: func(r metrics.Row) string { return r.Login },
-			less:  func(a, b metrics.Row) bool { return a.Login < b.Login }},
-		{key: "prs_opened", export: "prs_opened", title: "PRs", width: 5, priority: 1,
-			value: func(r metrics.Row) string { return num(r.PRsOpened) },
-			less:  func(a, b metrics.Row) bool { return a.PRsOpened < b.PRsOpened }},
-		{key: "prs_merged", export: "prs_merged", title: "Merged", width: 7, priority: 1,
-			value: func(r metrics.Row) string { return num(r.PRsMerged) },
-			less:  func(a, b metrics.Row) bool { return a.PRsMerged < b.PRsMerged }},
-		// The two #107 columns are five wide and hide first: with them the
-		// full table is exactly 120 columns at the default member width,
-		// so a 120-column terminal shows everything and a narrower one
-		// loses only these.
-		{key: "abandoned", export: "prs_closed_unmerged", title: "Abnd", width: 5, priority: 5,
-			value: func(r metrics.Row) string { return num(r.PRsClosed) },
-			less:  func(a, b metrics.Row) bool { return a.PRsClosed < b.PRsClosed }},
-		{key: "reviews", export: "reviews_given", title: "Rev", width: 5, priority: 2,
-			value: func(r metrics.Row) string { return num(r.ReviewsGiven) },
-			less:  func(a, b metrics.Row) bool { return a.ReviewsGiven < b.ReviewsGiven }},
-		{key: "approved", export: "approved", title: "Appr", width: 5, priority: 2,
-			value: func(r metrics.Row) string { return num(r.Approved) },
-			less:  func(a, b metrics.Row) bool { return a.Approved < b.Approved }},
-		{key: "commented", export: "commented", title: "Cmnt", width: 5, priority: 3,
-			value: func(r metrics.Row) string { return num(r.Commented) },
-			less:  func(a, b metrics.Row) bool { return a.Commented < b.Commented }},
-		{key: "changes_req", export: "changes_requested", title: "ChgRq", width: 6, priority: 3,
-			value: func(r metrics.Row) string { return num(r.ChangesReq) },
-			less:  func(a, b metrics.Row) bool { return a.ChangesReq < b.ChangesReq }},
-		{key: "dismissed", export: "dismissed", title: "Dism", width: 5, priority: 4,
-			value: func(r metrics.Row) string { return num(r.Dismissed) },
-			less:  func(a, b metrics.Row) bool { return a.Dismissed < b.Dismissed }},
-		{key: "cycle", export: "cycle_time_p50_seconds", title: "Cycle", width: 6, priority: 2,
-			value:  func(r metrics.Row) string { return metrics.FmtDur(r.CycleTimeP50) },
-			less:   func(a, b metrics.Row) bool { return a.CycleTimeP50 < b.CycleTimeP50 },
-			noData: func(r metrics.Row) bool { return r.CycleTimeP50 == 0 }},
-		{key: "appr_merge", export: "approval_to_merge_p50_seconds", title: "A→M", width: 5, priority: 5,
-			value:  func(r metrics.Row) string { return metrics.FmtDur(r.ApprMergeP50) },
-			less:   func(a, b metrics.Row) bool { return a.ApprMergeP50 < b.ApprMergeP50 },
-			noData: func(r metrics.Row) bool { return r.ApprMergeP50 == 0 }},
-		{key: "ttfr", export: "ttfr_p50_seconds", title: "TTFR", width: 6, priority: 3,
-			value:  func(r metrics.Row) string { return metrics.FmtDur(r.TTFRP50) },
-			less:   func(a, b metrics.Row) bool { return a.TTFRP50 < b.TTFRP50 },
-			noData: func(r metrics.Row) bool { return r.TTFRP50 == 0 }},
-		{key: "c_given", export: "comments_given", title: "CGivn", width: 6, priority: 4,
-			value: func(r metrics.Row) string { return num(r.CommentsGiven) },
-			less:  func(a, b metrics.Row) bool { return a.CommentsGiven < b.CommentsGiven }},
-		{key: "c_recv", export: "comments_received", title: "CRecv", width: 6, priority: 4,
-			value: func(r metrics.Row) string { return num(r.CommentsRecv) },
-			less:  func(a, b metrics.Row) bool { return a.CommentsRecv < b.CommentsRecv }},
-		{key: "size", export: "size_p50", title: "Size", width: 6, priority: 4,
-			value: func(r metrics.Row) string {
-				if r.SizeP50 < 0 {
-					return "–"
-				}
-				return num(r.SizeP50)
-			},
-			less:   func(a, b metrics.Row) bool { return a.SizeP50 < b.SizeP50 },
-			noData: func(r metrics.Row) bool { return r.SizeP50 < 0 }},
+	decls := export.TeamColumns()
+	cols := make([]colDef, len(decls))
+	for i, d := range decls {
+		cols[i] = colDef{
+			key: d.Page.Key, export: d.Key, title: d.Page.Title,
+			width: d.Page.Width, priority: d.Page.Priority, cell: d.Cell,
+		}
 	}
+	return cols
 }
 
 // SortChangedMsg announces a user-initiated sort-column change so the app
@@ -242,19 +183,19 @@ func (l *TeamStats) rebuild() {
 	}
 	col := l.visible[sortIdx]
 	sort.SliceStable(l.rows, func(i, j int) bool {
-		a, b := l.rows[i], l.rows[j]
-		if col.noData != nil {
-			switch na, nb := col.noData(a), col.noData(b); {
-			case na != nb:
-				return nb // rows with a value always precede the dashes
-			case na:
-				return false // neither has one: leave them in stable order
-			}
+		a, b := col.cell(l.rows[i]), col.cell(l.rows[j])
+		// Rows with a value precede the dashes in both directions, so flipping
+		// never promotes a screen of dashes over the members who have numbers.
+		switch na, nb := a.Missing(), b.Missing(); {
+		case na != nb:
+			return nb
+		case na:
+			return false // neither has one: leave them in stable order
 		}
 		if l.sortDesc {
-			return col.less(b, a)
+			return b.Less(a)
 		}
-		return col.less(a, b)
+		return a.Less(b)
 	})
 
 	tcols := make([]table.Column, len(l.visible))
@@ -275,7 +216,7 @@ func (l *TeamStats) rebuild() {
 		r := l.rows[idx]
 		cells := make(table.Row, len(l.visible))
 		for j, c := range l.visible {
-			cells[j] = c.value(r)
+			cells[j] = c.cell(r).Display()
 		}
 		if l.Zones != nil {
 			cells[0] = l.Zones.Mark("row:"+r.Login, cells[0])

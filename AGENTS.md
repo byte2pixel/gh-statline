@@ -249,24 +249,26 @@ agreeing.
    gets a case in `metrics/threadreply_test.go` and its name in
    `replyCases`. `metrics/guard_test.go` fails while a new query is missing
    from one of those three.
-4. `export/views.go`: a `Column` appended to `teamColumns` (so CSV positions
-   hold) with a machine key and a one-line `Doc` of at most `maxDocWidth`, its
-   `Cell` in `teamCells`, and the sentence in `PersonDoc`. A key rename breaks
-   somebody's script. Update `export/golden_test.go`,
-   `export/machine_test.go` and `export/markdown_test.go`.
-5. `tui/pages/teamstats.go`: a `colDef` whose `export` names that key (check
-   the width comment above the columns); `teamstats_test.go` and
-   `sortdoc_test.go`.
-6. `tui/pages/charts.go` for the stat tile, `deltas.go` for its delta colour
+4. `export/teamcolumns.go`: one `TeamColumn` appended to `teamColumns` (so
+   CSV positions hold), which declares the export and the team page at once:
+   a machine key, a one-line `Doc` of at most `maxDocWidth`, the `Cell` that
+   reads the value, and its `PageColumn` (the `ui.sort` key, title, width,
+   drop priority and place on screen; check the width comment above the
+   list). A key rename breaks somebody's script or saved sort. Add the
+   sentence in `PersonDoc` (`export/views.go`). Update
+   `export/golden_test.go`, `export/machine_test.go`,
+   `export/markdown_test.go`, `tui/pages/teamstats_test.go` and
+   `tui/pages/sortdoc_test.go`.
+5. `tui/pages/charts.go` for the stat tile, `deltas.go` for its delta colour
    (`deltaBurden` when more is bad), `person.go` for the drill-down;
    `charts_test.go` and `person_test.go`.
-7. `metrics/trends.go`, `trends_test.go`, `tui/pages/trends.go`,
+6. `metrics/trends.go`, `trends_test.go`, `tui/pages/trends.go`,
    `trendcards.go` and `trendWeekColumns` in `export/views.go` if it belongs
    in Trends; if not, say in the PR that Trends leaves it out.
-8. `go test ./internal/seed -run Golden -update`, and check that existing
+7. `go test ./internal/seed -run Golden -update`, and check that existing
    columns under `seed/testdata` are unchanged. Teach `seed/seed.go` any data
    the metric needs.
-9. `README.md` (features and "Metric definitions"), `CHANGELOG.md`, and this
+8. `README.md` (features and "Metric definitions"), `CHANGELOG.md`, and this
    file.
 
 ### A chart card
@@ -346,9 +348,6 @@ Current as of this writing; delete an entry when you fix it.
 
 - The open-PR card cannot show PRs untouched since before the backfill
   horizon, and does not say so.
-- A team column is declared in three places: `teamColumns` and `teamCells`
-  (`export/views.go`) and `columns()` (`tui/pages/teamstats.go`), under two
-  sets of key names (the screen's keys are what `ui.sort` stores).
 - Trends has no series for closed-unmerged PRs or approval-to-merge lag.
 - No clock seam in `cmd/sync.go` or `cmd/seed.go`. Don't add to them.
 - A renamed repo never heals by itself, because sync targets come from
