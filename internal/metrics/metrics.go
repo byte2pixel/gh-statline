@@ -126,7 +126,7 @@ func TeamStats(dbh *sql.DB, f Filter, w Window) ([]Row, error) {
 // login order: the visible_members view, which is the roster minus hidden
 // members and bot_actors (users.is_bot or a config glob).
 func visibleMembers(dbh *sql.DB, f Filter) ([]string, error) {
-	rs, err := dbh.Query(`SELECT login FROM visible_members WHERE team_id = :team ORDER BY login`,
+	rs, err := runQuery(dbh, `SELECT login FROM visible_members WHERE team_id = :team ORDER BY login`,
 		sql.Named("team", f.TeamID))
 	if err != nil {
 		return nil, err
@@ -158,7 +158,7 @@ func fillPRCounts(dbh *sql.DB, f Filter, w Window, rows map[string]*Row) error {
 		WHERE (p.created_at >= :start OR p.merged_at >= :start OR p.closed_at >= :start)` +
 		repoScope() + visibleMember("p.author_login") + `
 		GROUP BY p.author_login`
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return err
 	}
@@ -188,7 +188,7 @@ func fillReviewCounts(dbh *sql.DB, f Filter, w Window, rows map[string]*Row) err
 		  AND r.author_login != p.author_login` +
 		repoScope() + visibleMember("r.author_login") + notThreadReply("r.id") + `
 		GROUP BY r.author_login, r.state`
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return err
 	}
@@ -248,7 +248,7 @@ func fillCommentsGiven(dbh *sql.DB, f Filter, w Window, rows map[string]*Row) er
 		repoScope() + visibleMember("ic.author_login") + `
 			GROUP BY ic.author_login
 		) GROUP BY login`
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func fillCommentsReceived(dbh *sql.DB, f Filter, w Window, rows map[string]*Row)
 		repoScope() + visibleMember("p.author_login") + notBot("ic.author_login") + `
 			GROUP BY p.author_login
 		) GROUP BY login`
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return err
 	}
@@ -314,7 +314,7 @@ func fillMedians(dbh *sql.DB, f Filter, w Window, rows map[string]*Row) error {
 		FROM pull_requests p` + teamRepos() + `
 		WHERE (p.created_at >= :start OR p.merged_at >= :start)` +
 		repoScope() + visibleMember("p.author_login")
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return err
 	}
@@ -396,7 +396,7 @@ func approvalLags(dbh *sql.DB, f Filter, w Window) ([]approvalLag, error) {
 		WHERE p.merged_at >= :start AND p.merged_at < :end` +
 		repoScope() + visibleMember("p.author_login") + `
 		GROUP BY p.id`
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +435,7 @@ func firstReviews(dbh *sql.DB, f Filter, w Window) ([]firstReview, error) {
 		WHERE p.created_at >= :start AND p.created_at < :end` +
 		repoScope() + visibleMember("p.author_login") + `
 		GROUP BY p.id`
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return nil, err
 	}
@@ -474,7 +474,7 @@ func TeamMedians(dbh *sql.DB, f Filter, w Window) (cycle, ttfr, apprMerge time.D
 		FROM pull_requests p` + teamRepos() + `
 		WHERE p.merged_at >= :start AND p.merged_at < :end` +
 		repoScope() + visibleMember("p.author_login")
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return 0, 0, 0, err
 	}

@@ -21,7 +21,7 @@ func CycleTrend(dbh *sql.DB, f Filter, w Window) ([]TrendPoint, error) {
 		FROM pull_requests p` + teamRepos() + `
 		WHERE p.merged_at >= :start AND p.merged_at < :end` +
 		repoScope() + visibleMember("p.author_login")
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func SizeDistribution(dbh *sql.DB, f Filter, w Window) (Dist, error) {
 		FROM pull_requests p` + teamRepos() + `
 		WHERE p.created_at >= :start AND p.created_at < :end` +
 		repoScope() + visibleMember("p.author_login")
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return d, err
 	}
@@ -177,7 +177,7 @@ func ReviewMatrix(dbh *sql.DB, f Filter, w Window) (Matrix, error) {
 		  AND r.author_login != p.author_login` +
 		repoScope() + visibleMember("r.author_login") + notBot("p.author_login") + notThreadReply("r.id") + `
 		GROUP BY r.author_login, p.author_login`
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return m, err
 	}
@@ -242,7 +242,7 @@ func PunchCard(dbh *sql.DB, f Filter, w Window) (Punch, error) {
 		FROM pull_requests p` + teamRepos() + `
 		WHERE p.created_at >= :start AND p.created_at < :end` +
 		repoScope() + visibleMember("p.author_login")
-	rs, err := dbh.Query(q, namedArgs(f, w)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return p, err
 	}
@@ -266,7 +266,7 @@ func PunchCard(dbh *sql.DB, f Filter, w Window) (Punch, error) {
 		WHERE r.submitted_at >= :start AND r.submitted_at < :end
 		  AND r.author_login != p.author_login` +
 		repoScope() + visibleMember("r.author_login") + notThreadReply("r.id")
-	rs, err = dbh.Query(q, namedArgs(f, w)...)
+	rs, err = runQuery(dbh, q, namedArgs(f, w)...)
 	if err != nil {
 		return p, err
 	}
@@ -311,7 +311,7 @@ func OpenAging(dbh *sql.DB, f Filter, now time.Time) (Aging, error) {
 		WHERE p.state = 'OPEN' AND p.is_draft = 0` +
 		repoScope() + visibleMember("p.author_login") + `
 		ORDER BY p.created_at ASC`
-	rs, err := dbh.Query(q, namedArgs(f, Window{})...)
+	rs, err := runQuery(dbh, q, namedArgs(f, Window{})...)
 	if err != nil {
 		return a, err
 	}

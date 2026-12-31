@@ -157,8 +157,15 @@ Data flow: `gh` (GraphQL) → `syncer` (incremental walk) → `db` (SQLite cache
   `notBot(col)` a counterparty who need only be human, `teamRepos()` and
   `repoScope()` scope the rows. Every query over `pull_requests` has
   `repoScope()`.
-- Bind `namedArgs(f, w)` (`:team`, `:start`, `:end`, `:repos`); a statement
-  omits what it does not need. No statement here takes a positional `?`.
+- Run it with `runQuery`, binding `namedArgs(f, w)` (`:team`, `:start`,
+  `:end`, `:repos`); a statement omits what it does not need. No statement
+  here takes a positional `?`.
+- **Values are bound, never joined.** Fragments and `runQuery` take
+  `sqlText`: a constant in the source becomes one by itself, a runtime string
+  does not compile. SonarCloud (go:S2077) flags joined SQL because it cannot
+  see that, so joined SQL reaches the driver in `runQuery` alone. Don't
+  convert to `sqlText`, call `Query` on joined SQL, or copy a filter into a
+  literal to quiet the scan.
 - The person queries (`PersonRepos`, `PersonActivity`) add `:login` and scope
   their actor column with `oneMember(col)`, which matches it in any capitals
   and applies `visibleMember`: a hidden member, a bot or a login off the
@@ -223,7 +230,8 @@ agreeing.
 - **Two guards read source.** `metrics/guard_test.go` fails on a query the
   exclusion or repo-filter suite does not call, on a review-reading query
   that `replyCases` (`metrics/threadreply_test.go`) does not name, and on a
-  positional `?`; it cannot see what a suite asserts. `guidance_test.go`
+  positional `?`, joined SQL run outside `runQuery` or a conversion to
+  `sqlText`; it cannot see what a suite asserts. `guidance_test.go`
   fails when a file or symbol this document puts in backticks is gone.
 - User-visible changes get a `CHANGELOG.md` line under `## Unreleased` (add
   the heading if the last release took it).

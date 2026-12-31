@@ -99,7 +99,7 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 		FROM pull_requests p` + teamRepos() + `
 		WHERE (p.created_at >= :start OR p.merged_at >= :start)` +
 		repoScope() + visibleMember("p.author_login")
-	rs, err := dbh.Query(q, namedArgs(f, span)...)
+	rs, err := runQuery(dbh, q, namedArgs(f, span)...)
 	if err != nil {
 		return TrendData{}, err
 	}
@@ -140,7 +140,7 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 		WHERE r.submitted_at >= :start AND r.submitted_at < :end
 		  AND r.author_login != p.author_login` +
 		repoScope() + visibleMember("r.author_login")
-	rs, err = dbh.Query(q, namedArgs(f, span)...)
+	rs, err = runQuery(dbh, q, namedArgs(f, span)...)
 	if err != nil {
 		return TrendData{}, err
 	}
@@ -175,7 +175,7 @@ func TrendSeries(dbh *sql.DB, f Filter, weeks int, now time.Time) (TrendData, er
 		WHERE ic.created_at >= :start AND ic.created_at < :end
 		  AND ic.author_login != p.author_login` +
 		repoScope() + visibleMember("ic.author_login")
-	rs, err = dbh.Query(q, namedArgs(f, span)...)
+	rs, err = runQuery(dbh, q, namedArgs(f, span)...)
 	if err != nil {
 		return TrendData{}, err
 	}

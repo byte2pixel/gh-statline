@@ -12,9 +12,9 @@ import (
 )
 
 // The guards read this package's source, because what they catch is code
-// that no test runs yet: a query nobody added to the suites, or a
-// positional parameter in a statement. They prove that a suite calls or names
-// a query, not what it asserts about it.
+// that no test runs yet: a query nobody added to the suites, a positional
+// parameter in a statement, or joined SQL that skips runQuery. For the suites
+// they prove that one calls or names a query, not what it asserts about it.
 
 type pkgFunc struct {
 	file         string
@@ -219,5 +219,52 @@ func TestNoPositionalParameters(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+// Stated intent: SQL joined from fragments reaches the driver through
+// runQuery alone, and holds nothing but this package's own text. The code
+// scan (go:S2077) cannot tell a fragment from user input; the compiler can,
+// as long as nothing converts a string to sqlText.
+func TestJoinedSQLOnlyRunsThroughRunQuery(t *testing.T) {
+	fset, files := packageSource(t)
+	isLiteral := func(e ast.Expr) bool {
+		lit, ok := e.(*ast.BasicLit)
+		return ok && lit.Kind == token.STRING
+	}
+	runs := 0
+	for path, f := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if fd, ok := n.(*ast.FuncDecl); ok && fd.Name.Name == "runQuery" {
+				runs++
+				return false
+			}
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			switch c := call.Fun.(type) {
+			case *ast.Ident:
+				if c.Name == "sqlText" && !isLiteral(call.Args[0]) {
+					t.Errorf("%s: converts a runtime string to sqlText; bind a named parameter", fset.Position(call.Pos()))
+				}
+			case *ast.SelectorExpr:
+				switch c.Sel.Name {
+				case "Query", "QueryRow":
+					if !isLiteral(call.Args[0]) {
+						t.Errorf("%s: joined SQL runs outside runQuery (query.go)", fset.Position(call.Pos()))
+					}
+				case "QueryContext", "QueryRowContext":
+					t.Errorf("%s: no query here takes a context; use runQuery", fset.Position(call.Pos()))
+				}
+			}
+			return true
+		})
+	}
+	if runs != 1 {
+		t.Fatalf("found %d runQuery functions, want 1", runs)
 	}
 }
