@@ -297,6 +297,15 @@ func (m Model) loadTrends() tea.Cmd {
 	}
 }
 
+// openPerson loads a member's page to go to once the load lands, unless the
+// user has moved on by then.
+func (m *Model) openPerson(login string) tea.Cmd {
+	m.nav.opening = login
+	return m.loadPerson(login)
+}
+
+// loadPerson reads the numbers of a member's page. By itself it refreshes
+// the page and never opens it.
 func (m Model) loadPerson(login string) tea.Cmd {
 	dbh, filter, w := m.deps.DB, m.filter(), m.window
 	return func() tea.Msg {
@@ -535,7 +544,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, clearFlashLater()
 
 	case pages.MemberChosenMsg:
-		return m, m.loadPerson(msg.Login)
+		return m, m.openPerson(msg.Login)
 
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" { // always quittable, even under a modal
@@ -607,11 +616,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case personMsg:
 		m.loadErrs[srcPerson] = nil
+		// Only the load of the member asked for last opens the page. Any other
+		// is a reload, which may land after the user left the page or opened
+		// another member's.
+		switch {
+		case m.nav.opening != "" && msg.login == m.nav.opening:
+			m.nav.to(routePerson)
+		case !strings.EqualFold(msg.login, m.person.Login):
+			return m, nil
+		}
 		// The row's login, not the message's: the cache may have learned the
 		// account's capitals since this drill-down opened.
 		row := m.teamStats.RowFor(msg.login)
 		m.person.SetData(row.Login, row, msg.data.Repos, msg.data.Activity)
-		m.nav.cur = routePerson
 		return m, nil
 
 	case dataErrMsg:
@@ -838,14 +855,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Drill):
 		if m.nav.cur == routeTeam {
 			if login := m.teamStats.SelectedLogin(); login != "" {
-				return m, m.loadPerson(login)
+				return m, m.openPerson(login)
 			}
 		}
 		return m, nil
 	case key.Matches(msg, m.keys.Back):
 		switch m.nav.cur {
-		case routePerson:
-			m.nav.cur = routeTeam
+		case routePerson, routeTeam: // on the team tab it drops a page still loading
+			m.nav.to(routeTeam)
 		case routeSyncStatus:
 			return m, m.leaveSyncStatus()
 		}
@@ -1129,7 +1146,7 @@ func (m Model) setHidden(hidden map[string]bool) (tea.Model, tea.Cmd) {
 		// The drill-down's subject just left every view, so neither the screen
 		// nor the way back from sync status may land on their page.
 		if m.nav.cur == routePerson {
-			m.nav.cur = routeTeam
+			m.nav.to(routeTeam)
 		}
 		if m.nav.prev == routePerson {
 			m.nav.prev = routeTeam

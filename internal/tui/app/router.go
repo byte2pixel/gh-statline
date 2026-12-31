@@ -33,8 +33,16 @@ type router struct {
 	// there — but sync status can be opened from any tab and has to return
 	// to the one the user was reading.
 	prev route
-	tabs []tabDef
+	// opening is the member whose page was asked for and is still loading.
+	// Any move drops it, so a load that lands after the user went elsewhere
+	// does not pull them back.
+	opening string
+	tabs    []tabDef
 }
+
+// to moves to a route. Every move goes through here, so that none leaves a
+// member page waiting to open.
+func (r *router) to(dest route) { r.cur, r.opening = dest, "" }
 
 // enter opens a route that is not a tab, remembering where to return.
 // Re-entering the route already open leaves prev alone, so back never
@@ -43,15 +51,18 @@ func (r *router) enter(dest route) {
 	if r.cur != dest {
 		r.prev = r.cur
 	}
-	r.cur = dest
+	r.to(dest)
 }
 
 // back leaves a non-tab route for wherever it was opened from.
-func (r *router) back() { r.cur = r.prev }
+func (r *router) back() { r.to(r.prev) }
 
 // home returns to the team tab and forgets the return route. A team switch
 // invalidates the person drill-down that prev might otherwise name.
-func (r *router) home() { r.cur, r.prev = routeTeam, routeTeam }
+func (r *router) home() {
+	r.to(routeTeam)
+	r.prev = routeTeam
+}
 
 func newRouter(km keys.KeyMap) router {
 	return router{tabs: []tabDef{
@@ -76,13 +87,13 @@ func (r *router) cycle() {
 	lit := r.litTab()
 	for i, t := range r.tabs {
 		if t.route == lit {
-			r.cur = r.tabs[(i+1)%len(r.tabs)].route
+			r.to(r.tabs[(i+1)%len(r.tabs)].route)
 			return
 		}
 	}
 	// A route that lights no tab at all (sync status) has nowhere to
 	// advance from, so tab returns to the strip instead of doing nothing.
-	r.cur = r.tabs[0].route
+	r.to(r.tabs[0].route)
 }
 
 // jumpKey routes the numeric tab shortcuts; false leaves the key to the
@@ -90,7 +101,7 @@ func (r *router) cycle() {
 func (r *router) jumpKey(msg tea.KeyPressMsg) bool {
 	for _, t := range r.tabs {
 		if key.Matches(msg, t.jump) {
-			r.cur = t.route
+			r.to(t.route)
 			return true
 		}
 	}
@@ -101,7 +112,7 @@ func (r *router) jumpKey(msg tea.KeyPressMsg) bool {
 func (r *router) clickTab(msg tea.MouseClickMsg, z *zone.Manager) bool {
 	for _, t := range r.tabs {
 		if z.Get(t.zoneID).InBounds(msg) {
-			r.cur = t.route
+			r.to(t.route)
 			return true
 		}
 	}
