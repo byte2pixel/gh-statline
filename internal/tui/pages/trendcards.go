@@ -177,7 +177,8 @@ func (c trendCountCard) memberRows(ctx trendCtx, w, half int, mark lipgloss.Styl
 			"  "+st.Render(d))
 	}
 	if quiet > 0 {
-		out = append(out, ctx.faint().Render(fmt.Sprintf("(%d members with no %s)", quiet, strings.ToLower(c.name))))
+		name := strings.ReplaceAll(strings.ToLower(c.name), "prs", "PRs")
+		out = append(out, ctx.faint().Render(fmt.Sprintf("(%d members with no %s)", quiet, name)))
 	}
 	return out
 }

@@ -9,6 +9,8 @@
   columns it had are unchanged. With eight metric cards, a short terminal such
   as 80×24 draws shorter charts: one row of bars over the dates, and a
   one-line sparkline for the two new cards.
+- The fullscreen PRs opened card on Trends now writes "PRs" in the line
+  counting members with none. Before, it read "no prs opened".
 - The open-PR card now shows open pull requests of any age. Before, one left
   untouched since before the backfill horizon (120 days by default) never
   reached the cache, so the oldest could be missing. Every sync now also

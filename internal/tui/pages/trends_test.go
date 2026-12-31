@@ -126,6 +126,27 @@ func TestTrendsFullscreenScrollsToLastMember(t *testing.T) {
 	}
 }
 
+// The line counting members with no activity lower-cased the whole card name,
+// so it read "no prs opened" and "no abandoned prs", a wording bug.
+func TestQuietMembersLineWritesPRs(t *testing.T) {
+	d := bigTrendData(3)
+	zero := make([]int, metrics.TrendWeeks)
+	for _, login := range []string{"noor", "tomas"} {
+		d.Members = append(d.Members, metrics.MemberTrend{Login: login,
+			Opened: zero, Merged: zero, Reviews: zero, Comments: zero, Closed: zero})
+	}
+	tr := newTestTrends(100, 28, d)
+	for card, want := range map[string]string{
+		"opened":    "(2 members with no PRs opened)",
+		"abandoned": "(2 members with no abandoned PRs)",
+	} {
+		tr.grid.openFull(card)
+		if view := plain(tr.View()); !strings.Contains(view, want) {
+			t.Errorf("%s card is missing %q:\n%s", card, want, view)
+		}
+	}
+}
+
 // The movers card takes the whole bottom row; focus moves through it and
 // back up to the right-hand card of the two above.
 func TestTrendsNavigationMoversRow(t *testing.T) {
