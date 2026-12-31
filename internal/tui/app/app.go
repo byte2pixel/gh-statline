@@ -831,10 +831,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// Toggles, the way t closes the team switcher: the key that opened
 		// a non-tab view is the obvious way back out of it.
 		if m.nav.cur == routeSyncStatus {
-			m.nav.back()
-		} else {
-			m.nav.enter(routeSyncStatus)
+			return m, m.leaveSyncStatus()
 		}
+		m.nav.enter(routeSyncStatus)
 		return m, nil
 	case key.Matches(msg, m.keys.Drill):
 		if m.nav.cur == routeTeam {
@@ -848,7 +847,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case routePerson:
 			m.nav.cur = routeTeam
 		case routeSyncStatus:
-			m.nav.back()
+			return m, m.leaveSyncStatus()
 		}
 		return m, nil
 	case key.Matches(msg, m.keys.Export):
@@ -912,6 +911,16 @@ func (m *Model) setNoSync(v bool) {
 	m.teamStats.SetNoSync(v)
 	m.charts.SetNoSync(v)
 	m.trends.SetNoSync(v)
+}
+
+// leaveSyncStatus returns to the route sync status was opened from. A member
+// page reloads on the way back: reloadAll passes it by while it is off screen.
+func (m *Model) leaveSyncStatus() tea.Cmd {
+	m.nav.back()
+	if m.nav.cur == routePerson {
+		return m.loadPerson(m.person.Login)
+	}
+	return nil
 }
 
 // reloadAll refreshes the data behind whichever views are live. Trends is
@@ -1116,8 +1125,15 @@ func (m Model) setHidden(hidden map[string]bool) (tea.Model, tea.Cmd) {
 	hidSubject := slices.ContainsFunc(members, func(mem config.Member) bool {
 		return mem.Hidden && strings.EqualFold(mem.Login, m.person.Login)
 	})
-	if m.nav.cur == routePerson && hidSubject {
-		m.nav.cur = routeTeam // the drill-down's subject just left every view
+	if hidSubject {
+		// The drill-down's subject just left every view, so neither the screen
+		// nor the way back from sync status may land on their page.
+		if m.nav.cur == routePerson {
+			m.nav.cur = routeTeam
+		}
+		if m.nav.prev == routePerson {
+			m.nav.prev = routeTeam
+		}
 	}
 	cmds := []tea.Cmd{m.reloadAll(), m.loadTrends()}
 	if m.err == nil { // a flash in front of a save error would hide it

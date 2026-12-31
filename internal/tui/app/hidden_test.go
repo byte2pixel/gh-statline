@@ -156,6 +156,20 @@ func TestHidingDrilledMemberReturnsToTeam(t *testing.T) {
 	}
 }
 
+// Nor may the way back from sync status land on the page of a member hidden
+// while that view covered it.
+func TestHidingDrilledMemberFromSyncStatus(t *testing.T) {
+	m := New(testDeps(t))
+	model, cmd := m.Update(pages.MemberChosenMsg{Login: "bob"})
+	m = pump(t, model.(Model), cmd, func(m Model) bool { return m.nav.cur == routePerson })
+	model, _ = m.Update(shiftS())
+	model, _ = model.(Model).Update(overlays.MembersChosenMsg{Hidden: map[string]bool{"bob": true}})
+	model, _ = model.(Model).Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if got := model.(Model).nav.cur; got != routeTeam {
+		t.Errorf("route = %d back from sync status, want team", got)
+	}
+}
+
 // Stated intent: a roster typed with other capitals behaves like an exact one.
 // The config says BOB; the cache, and so the table and the drill-down, say
 // bob.

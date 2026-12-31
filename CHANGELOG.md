@@ -6,8 +6,10 @@
   `alice`) now shows that member's numbers. Before, it showed zeros with no
   warning. The cache upgrades on first start; an older statline cannot open
   it afterwards, so going back means deleting the cache and syncing again.
-- A member's page open during a sync or a window change could keep its old
-  headline numbers beside the new repository rows. It now follows the table.
+- A member's page could keep old numbers after a sync or a window change: the
+  headline while the page was open, and the whole page when the sync status
+  view (`S`) was open over it. It now reloads with the table, and hiding that
+  member from the status view no longer leaves their page to return to.
 - Released macOS binaries now need macOS 13 or later: statline is built with
   Go 1.27, which dropped macOS 12.
 - Coverage now follows the shallowest repository in view, not the deepest.
