@@ -67,6 +67,11 @@
   did not fit: of 90 days, a terminal of 64 columns showed the newest 60 and
   one of 80 columns the newest 76. Where the days do not fit, a bar now adds
   up two or more of them, and the caption says so: `PRs + reviews per 2 days`.
+- That chart no longer starts with blank cells that look like quiet days where
+  the days fit with room to spare: there were 31 before the 30-day window at 80
+  columns, and 25 before the 90-day window at 120. It now starts at the oldest
+  day, bars widen to use the room, and a quiet day shows a faint dot, as on the
+  Trends page.
 - The summary line of the sync status view (`S`) no longer runs off a narrow
   terminal. It takes 84 columns for a local-only team, so at 80 columns
   `local-only (no_sync)` read `local-only (no_s`. A summary too long for one

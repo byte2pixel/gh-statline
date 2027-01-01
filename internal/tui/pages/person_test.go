@@ -74,24 +74,25 @@ func TestPersonViewEmptyUntilSizedAndLoaded(t *testing.T) {
 	}
 }
 
-// With a bar per day the sparkline takes the width less a margin, but no more
-// than two cells per day and never under ten. A bar takes one cell, so the rest
-// stay blank. Where a bar adds up several days, it is as wide as its bars.
+// The sparkline gives every bar the same whole number of cells, as many as the
+// width less a margin holds but no more than four, so short windows get wider
+// bars. A bar that adds up days takes one. It is never given under ten cells.
 func TestPersonSparklineWidth(t *testing.T) {
 	for _, tc := range []struct {
 		w, days, want int
 	}{
-		{100, 30, 60}, // capped at two cells per day
-		{100, 60, 96}, // width - 4
+		{100, 30, 90}, // three cells per day in width - 4
+		{100, 60, 60}, // one: two would take 120
 		{80, 91, 46},  // two days a bar
 		{12, 30, 10},  // floor, from a narrow terminal
-		{100, 3, 10},  // floor, from a short window
+		{100, 3, 12},  // capped at four cells per day
 	} {
 		p := newTestPerson(tc.w, 20, tc.days)
-		if got := p.spark.Width(); got != tc.want {
+		spark := strings.Join(p.spark, "\n")
+		if got := lipgloss.Width(spark); got != tc.want {
 			t.Errorf("width %d, %d days: sparkline width = %d, want %d", tc.w, tc.days, got, tc.want)
 		}
-		if got := lipgloss.Height(p.spark.View()); got != personSparkH {
+		if got := lipgloss.Height(spark); got != personSparkH {
 			t.Errorf("width %d, %d days: sparkline is %d rows, want %d", tc.w, tc.days, got, personSparkH)
 		}
 	}
@@ -135,6 +136,32 @@ func TestPersonActivityCoversTheWholeWindow(t *testing.T) {
 	bars, per := activityBars([]float64{1, 2, 3, 4, 5}, 3)
 	if want := []float64{1, 5, 9}; !slices.Equal(bars, want) || per != 2 {
 		t.Errorf("5 days in 3 cells: bars %v of %d days, want %v of 2", bars, per, want)
+	}
+}
+
+// Bug: with room to spare the sparkline drew its bars at the right end of a
+// wider canvas, so 31 blank cells before a 30-day window at 80 columns, and 25
+// before a 90-day one at 120, read as quiet days. Every quiet day now shows a
+// dot, from the first cell on, and no blank cell is left to stand for one.
+func TestPersonQuietDaysAreDotsNotBlanks(t *testing.T) {
+	for _, tc := range []struct {
+		w, days int
+		want    string
+	}{
+		{80, 31, strings.Repeat("· ", 31)}, // the 30-day preset
+		{120, 31, strings.Repeat("·· ", 31)},
+		{120, 91, strings.Repeat("·", 91)}, // the 90-day preset
+		{80, 91, strings.Repeat("·", 46)},  // two days a bar
+		{80, 8, strings.Repeat("··· ", 8)}, // the 7-day preset
+		{80, 1, "···"},
+	} {
+		p := newTestPerson(tc.w, 20, tc.days)
+		p.SetData("alice", personRow, personRepos(), make([]float64, tc.days))
+		// the chart's last row, under the name, two stat lines and the caption
+		got := strings.TrimRight(strings.Split(plain(p.View()), "\n")[3+personSparkH], " ")
+		if want := strings.TrimRight(tc.want, " "); got != want {
+			t.Errorf("%d quiet days at %d columns:\n got %q\nwant %q", tc.days, tc.w, got, want)
+		}
 	}
 }
 

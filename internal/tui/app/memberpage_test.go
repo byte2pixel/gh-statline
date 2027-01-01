@@ -1,9 +1,9 @@
 package app
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -162,7 +162,8 @@ func TestMemberPageShowsTheWindowOnScreen(t *testing.T) {
 			if row := repoRow(m, "acme/api"); row == nil || row[1] != strconv.Itoa(tc.want) {
 				t.Errorf("repo row = %v, want %d PRs opened\n%s", row, tc.want, v)
 			}
-			if bars := strings.Count(v, "█") / 4; bars != tc.want { // a bar is four lines tall
+			// a bar is four lines tall, and as wide as the window leaves room for
+			if bars := len(regexp.MustCompile("█+").FindAllString(v, -1)) / 4; bars != tc.want {
 				t.Errorf("activity line has %d bars, want %d\n%s", bars, tc.want, v)
 			}
 		})

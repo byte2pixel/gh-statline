@@ -7,11 +7,11 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
-	"github.com/NimbleMarkets/ntcharts/v2/sparkline"
 
 	"github.com/byte2pixel/gh-statline/internal/export"
 	"github.com/byte2pixel/gh-statline/internal/metrics"
 	"github.com/byte2pixel/gh-statline/internal/text"
+	"github.com/byte2pixel/gh-statline/internal/tui/components"
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
 
@@ -26,8 +26,8 @@ type Person struct {
 	activity []float64
 
 	head    []string // the stat lines under the name
-	spark   sparkline.Model
-	barDays int // the days one sparkline bar adds up
+	spark   []string // the sparkline's rows, top first
+	barDays int      // the days one sparkline bar adds up
 	tbl     table.Model
 
 	width, height int
@@ -70,7 +70,7 @@ func (p *Person) SetRow(row metrics.Row) {
 
 const (
 	personSparkH = 4
-	personSparkW = 10 // the sparkline's least width
+	personSparkW = 10 // the least width the sparkline is given
 	personTableH = 3  // the repo table's least height: its header and one repo
 	// personMinH is the least height the page draws in: the name, two stat
 	// lines, the caption, the sparkline and the smallest table.
@@ -96,16 +96,14 @@ func (p *Person) rebuild() {
 	room := max(p.width-4, personSparkW)
 	bars, barDays := activityBars(p.activity, room)
 	p.barDays = barDays
-	sw := len(bars) // no blank start, which would read as quiet days
-	if barDays == 1 {
-		// Up to two cells per day, though a bar takes one: the rest stay blank
-		// ahead of the oldest day.
-		sw = max(min(room, 2*len(bars)), personSparkW)
+	var peak float64
+	for _, n := range bars {
+		peak = max(peak, n)
 	}
-	p.spark = sparkline.New(sw, sparkH,
-		sparkline.WithStyle(lipgloss.NewStyle().Foreground(p.theme.Primary)))
-	p.spark.PushAll(bars)
-	p.spark.Draw()
+	// The chart starts at its first bar and dots the quiet ones, so a blank
+	// cell never reads as a quiet day.
+	p.spark = components.ColumnChart(bars, peak, room, sparkH,
+		lipgloss.NewStyle().Foreground(p.theme.Primary), styleCtx{p.theme}.faint())
 
 	rows := make([]table.Row, len(p.repos))
 	for i, r := range p.repos {
@@ -123,10 +121,9 @@ func (p *Person) rebuild() {
 	p.tbl.SetHeight(max(rest-sparkH, personTableH))
 }
 
-// activityBars fits the daily counts into w bars and returns the days each bar
-// adds up: the sparkline draws a bar per cell and drops the oldest past its
-// width without a word. Bars end at the newest day, so the oldest may add up
-// fewer days.
+// activityBars fits the daily counts into w bars, since a bar takes at least a
+// cell, and returns the days each bar adds up. Bars end at the newest day, so
+// the oldest may add up fewer days.
 func activityBars(days []float64, w int) (bars []float64, per int) {
 	per = max((len(days)+w-1)/w, 1)
 	bars = make([]float64, (len(days)+per-1)/per)
@@ -210,8 +207,8 @@ func (p *Person) View() string {
 		per = fmt.Sprintf("%d days", p.barDays)
 	}
 	sparkTitle := p.theme.HelpDesc.Render("activity (PRs + reviews per " + per + ")")
-	return lipgloss.JoinVertical(lipgloss.Left,
-		append(lines, sparkTitle, p.spark.View(), p.tbl.View())...)
+	lines = append(append(lines, sparkTitle), p.spark...)
+	return lipgloss.JoinVertical(lipgloss.Left, append(lines, p.tbl.View())...)
 }
 
 // statLines words the member's counts and timings for the width. Cut at the
