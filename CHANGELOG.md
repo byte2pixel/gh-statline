@@ -34,6 +34,15 @@
   Before, the later parts of a bar came out too short: two approvals, one
   comment and two change requests could draw as 10, 4 and 7 cells. They now
   draw as 9, 5 and 9. The printed totals were right and are unchanged.
+- Review outcomes now shows dismissed reviews as their own part of a
+  reviewer's bar and breakdown. Before, only the total counted them: four
+  approvals, one comment and one dismissed review read `6 (4/1/0)` beside a
+  bar one review short, and now read `6 (4/1/0/1)`. The fourth part and its
+  name appear once somebody in view has a dismissed review. The table that `y`
+  copies from the card gains a Dismissed column before Total. The person page
+  and its export name dismissed reviews beside their total too; where that
+  line is too long for the terminal, the page words it shorter. The totals
+  were right and are unchanged.
 - The Movers card on Trends no longer cuts its right-hand list on a narrow
   terminal. At 64 columns a faller showed a name and a metric but no change,
   and with logins of seven letters or more part of the change was missing at 80

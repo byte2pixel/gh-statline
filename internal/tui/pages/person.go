@@ -10,6 +10,7 @@ import (
 
 	"github.com/byte2pixel/gh-statline/internal/export"
 	"github.com/byte2pixel/gh-statline/internal/metrics"
+	"github.com/byte2pixel/gh-statline/internal/text"
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
 
@@ -146,9 +147,18 @@ func (p *Person) View() string {
 	}
 	r := p.row
 	name := lipgloss.NewStyle().Bold(true).Foreground(p.theme.Accent).Render(p.Login)
-	stats := fmt.Sprintf("PRs %d opened · %d merged   reviews %d (%d✓ %d💬 %d±)   comments %d given / %d received",
-		r.PRsOpened, r.PRsMerged, r.ReviewsGiven, r.Approved, r.Commented, r.ChangesReq,
-		r.CommentsGiven, r.CommentsRecv)
+	reviews := fmt.Sprintf("%d (%d✓ %d💬 %d±", r.ReviewsGiven, r.Approved, r.Commented, r.ChangesReq)
+	if r.Dismissed > 0 {
+		reviews += fmt.Sprintf(" %d dism", r.Dismissed)
+	}
+	reviews += ")"
+	stats := fmt.Sprintf("PRs %d opened · %d merged   reviews %s   comments %d given / %d received",
+		r.PRsOpened, r.PRsMerged, reviews, r.CommentsGiven, r.CommentsRecv)
+	if text.Width(stats) > p.width {
+		// Cut at the edge, the last count would read as a smaller one.
+		stats = fmt.Sprintf("PRs %d · %d merged   reviews %s   comments %d given / %d recv",
+			r.PRsOpened, r.PRsMerged, reviews, r.CommentsGiven, r.CommentsRecv)
+	}
 	statsLine := p.theme.Header.Render(stats)
 	// The timings on their own line (#107): appended to the counts they
 	// wrapped under 120 columns and stole the row from the repo table.

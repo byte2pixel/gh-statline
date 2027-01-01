@@ -31,24 +31,33 @@ type renderCtx struct {
 func (ctx renderCtx) legend(w int, slots []int, wordings ...[]string) string {
 	var forms []string
 	for _, names := range wordings {
-		marks := make([]string, len(slots))
-		for i, slot := range slots {
-			marks[i] = ctx.mark(slot).Render("█") + " " + ctx.th.HelpDesc.Render(names[i])
-		}
-		forms = append(forms, strings.Join(marks, "  "), strings.Join(marks, " "))
+		forms = append(forms, ctx.legendLine(slots, names, " ", "  "), ctx.legendLine(slots, names, " ", " "))
 	}
 	return text.Fit(w, forms...)
+}
+
+// legendLine is one wording of a legend: gap parts a mark from its name, sep
+// one series from the next.
+func (ctx renderCtx) legendLine(slots []int, names []string, gap, sep string) string {
+	marks := make([]string, len(slots))
+	for i, slot := range slots {
+		marks[i] = ctx.mark(slot).Render("█") + gap + ctx.th.HelpDesc.Render(names[i])
+	}
+	return strings.Join(marks, sep)
 }
 
 // digits is how many cells a count prints in.
 func digits(n int) int { return len(strconv.Itoa(n)) }
 
+// minBar is the length a one-part bar keeps while its label has cells to give.
+const minBar = 5
+
 // barWidths shares the w cells of a bar row between its label and its bar,
 // beside two gaps and a column of valueW cells that holds the widest value.
 // A narrow card gives up the spare cells of that column first, then the end
-// of the label, then the bar, and never a value.
-func barWidths(w, label, widest, valueW int) (labelW, barW int) {
-	const minLabel, minBar = 6, 5
+// of the label to keep the bar at minBar, then the bar, and never a value.
+func barWidths(w, label, widest, valueW, minBar int) (labelW, barW int) {
+	const minLabel = 6
 	room := w - 2 - max(widest, valueW)
 	if room < label+minBar {
 		room = max(w-2-widest, 0)
@@ -205,6 +214,31 @@ func (throughputCard) export(ctx renderCtx) ([]string, [][]string) {
 
 type outcomesCard struct{}
 
+// outcome is one of the states metrics.Row.ReviewsGiven adds up.
+type outcome struct {
+	slot        int
+	name, short string // short as the team table heads it
+	count       func(metrics.Row) int
+}
+
+// outcomes is every such state, so the parts of a bar and of its breakdown
+// add up to the total beside them. Dismissed is last: shownOutcomes drops it.
+var outcomes = []outcome{
+	{1, "approved", "appr", func(r metrics.Row) int { return r.Approved }},
+	{0, "commented", "cmnt", func(r metrics.Row) int { return r.Commented }},
+	{2, "changes", "chgrq", func(r metrics.Row) int { return r.ChangesReq }},
+	{4, "dismissed", "dism", func(r metrics.Row) int { return r.Dismissed }},
+}
+
+// shownOutcomes is the states the card names. Where nobody has a dismissed
+// review it leaves that one out, and a narrow card keeps the cells.
+func shownOutcomes(rs []metrics.Row) []outcome {
+	if slices.ContainsFunc(rs, func(r metrics.Row) bool { return r.Dismissed > 0 }) {
+		return outcomes
+	}
+	return outcomes[:len(outcomes)-1]
+}
+
 func (outcomesCard) key() string   { return "outcomes" }
 func (outcomesCard) title() string { return "Review outcomes" }
 
@@ -232,18 +266,22 @@ func (o outcomesCard) body(ctx renderCtx, w, h int, full bool) string {
 	if len(rs) == 0 {
 		return "" // the headline already counts no reviews
 	}
+	shown := shownOutcomes(rs)
 	var lines []string
-	legend := ctx.legend(w, []int{1, 0, 2},
-		[]string{"approved", "commented", "changes"},
-		[]string{"appr", "cmnt", "chgrq"}) // as the team table heads them
+	legend := o.legend(ctx, w, shown)
 	if legend != "" && (full || h >= 3) { // tiny previews spend every line on reviewers
 		lines = append(lines, legend)
 	}
 	display := func(r metrics.Row) string {
-		if full {
-			return fmt.Sprintf("%d (%d/%d/%d)", r.ReviewsGiven, r.Approved, r.Commented, r.ChangesReq)
+		total := strconv.Itoa(r.ReviewsGiven)
+		if !full {
+			return total
 		}
-		return strconv.Itoa(r.ReviewsGiven)
+		counts := make([]string, len(shown))
+		for i, s := range shown {
+			counts[i] = strconv.Itoa(s.count(r))
+		}
+		return total + " (" + strings.Join(counts, "/") + ")"
 	}
 	valueW, widest := 3, 0
 	if full {
@@ -252,28 +290,46 @@ func (o outcomesCard) body(ctx renderCtx, w, h int, full bool) string {
 	for _, r := range rs {
 		widest = max(widest, len(display(r)))
 	}
-	labelW, barW := barWidths(w, memberLabelW(rs), widest, valueW)
+	// A cell for every part and the spacers between them: in a shorter bar
+	// StackedRow drops the last part, and the bar contradicts the total.
+	labelW, barW := barWidths(w, memberLabelW(rs), widest, valueW, 2*len(shown)-1)
 	for _, r := range rs {
 		if !full && len(lines) >= h {
 			break
 		}
-		lines = append(lines, components.StackedRow(r.Login, labelW,
-			[]components.Seg{
-				{Value: float64(r.Approved) * ctx.grow, Style: ctx.mark(1)},
-				{Value: float64(r.Commented) * ctx.grow, Style: ctx.mark(0)},
-				{Value: float64(r.ChangesReq) * ctx.grow, Style: ctx.mark(2)},
-			}, float64(rs[0].ReviewsGiven), barW, display(r), ctx.label(), ctx.value()))
+		segs := make([]components.Seg, len(shown))
+		for i, s := range shown {
+			segs[i] = components.Seg{Value: float64(s.count(r)) * ctx.grow, Style: ctx.mark(s.slot)}
+		}
+		lines = append(lines, components.StackedRow(r.Login, labelW, segs,
+			float64(rs[0].ReviewsGiven), barW, display(r), ctx.label(), ctx.value()))
 	}
 	return finish(lines, h, full)
+}
+
+func (outcomesCard) legend(ctx renderCtx, w int, shown []outcome) string {
+	var slots []int
+	var names, shorts []string
+	for _, s := range shown {
+		slots, names, shorts = append(slots, s.slot), append(names, s.name), append(shorts, s.short)
+	}
+	legend := ctx.legend(w, slots, names, shorts)
+	if legend == "" && len(shown) == len(outcomes) {
+		// Four names in the 21 cells the other three take above, so one
+		// dismissed review never costs a card its legend.
+		legend = text.Fit(w, ctx.legendLine(slots, []string{"appr", "cmnt", "chg", "dis"}, "", " "))
+	}
+	return legend
 }
 
 func (o outcomesCard) export(ctx renderCtx) ([]string, [][]string) {
 	var rows [][]string
 	for _, r := range o.reviewers(ctx) {
 		rows = append(rows, []string{r.Login, strconv.Itoa(r.Approved),
-			strconv.Itoa(r.Commented), strconv.Itoa(r.ChangesReq), strconv.Itoa(r.ReviewsGiven)})
+			strconv.Itoa(r.Commented), strconv.Itoa(r.ChangesReq), strconv.Itoa(r.Dismissed),
+			strconv.Itoa(r.ReviewsGiven)})
 	}
-	return []string{"Member", "Approved", "Commented", "Changes req.", "Total"}, rows
+	return []string{"Member", "Approved", "Commented", "Changes req.", "Dismissed", "Total"}, rows
 }
 
 // ── Cycle-time trend ─────────────────────────────────────────────────────
@@ -317,7 +373,7 @@ func (c cycleCard) body(ctx renderCtx, w, h int, full bool) string {
 	if longest == 0 {
 		return "" // the headline already says there were no merges
 	}
-	labelW, barW := barWidths(w, len("01/02"), widest, valueW)
+	labelW, barW := barWidths(w, len("01/02"), widest, valueW, minBar)
 	var lines []string
 	trend := ctx.d.Trend
 	if !full && len(trend) > h {
@@ -563,7 +619,7 @@ func distBars(ctx renderCtx, d metrics.Dist, w, h int, mark lipgloss.Style, full
 	if most == 0 {
 		return "" // the headline of each card drawn here already says so
 	}
-	labelW, barW := barWidths(w, 4, digits(most), 3)
+	labelW, barW := barWidths(w, 4, digits(most), 3, minBar)
 	var lines []string
 	for i, label := range d.Labels {
 		if !full && len(lines) >= h {
@@ -627,7 +683,7 @@ func (cc commentsCard) body(ctx renderCtx, w, h int, full bool) string {
 	for _, r := range rs {
 		most = max(most, r.CommentsGiven, r.CommentsRecv)
 	}
-	labelW, barW := barWidths(w, memberLabelW(rs), digits(most), 3)
+	labelW, barW := barWidths(w, memberLabelW(rs), digits(most), 3, minBar)
 	for _, r := range rs {
 		if !full && len(lines)+2 > h {
 			break

@@ -16,10 +16,10 @@ and commenting, across the repos your team actually works in.
 
 - **Team stats** — one sortable stat line per member: PRs opened, merged
   and abandoned (closed without merging), reviews given (approved /
-  commented / changes requested), comments given vs received, median cycle
-  time (open → merge), median time to first review, median wait from the
-  last approval to the merge, and median PR size. `/` finds a member by
-  login in a long table.
+  commented / changes requested / dismissed), comments given vs received,
+  median cycle time (open → merge), median time to first review, median wait
+  from the last approval to the merge, and median PR size. `/` finds a member
+  by login in a long table.
 - **Charts** — a 3×3 dashboard that always fits one screen: PR throughput,
   review outcomes, cycle-time trend, who-reviews-whom matrix, first-review
   latency, PR sizes, open-PR aging, and an activity punch card, topped by

@@ -58,7 +58,8 @@ func (s styleCtx) good() lipgloss.Style  { return lipgloss.NewStyle().Foreground
 func (s styleCtx) bad() lipgloss.Style   { return lipgloss.NewStyle().Foreground(s.th.Bad) }
 
 // mark styles a series slot: the four fixed series roles, then the chrome
-// colors for anything past them (the trend cards from the fifth on).
+// colors for anything past them (dismissed reviews on Charts, and the trend
+// cards from the fifth on).
 func (s styleCtx) mark(slot int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(s.markColor(slot))
 }

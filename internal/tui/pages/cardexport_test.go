@@ -28,8 +28,8 @@ func exportDay(n int) time.Time {
 func exportDash() metrics.Dashboard {
 	d := metrics.Dashboard{
 		Rows: []metrics.Row{
-			{Login: "alice", PRsOpened: 4, PRsMerged: 3, ReviewsGiven: 6,
-				Approved: 3, Commented: 2, ChangesReq: 1,
+			{Login: "alice", PRsOpened: 4, PRsMerged: 3, ReviewsGiven: 7,
+				Approved: 3, Commented: 2, ChangesReq: 1, Dismissed: 1,
 				CommentsGiven: 7, CommentsRecv: 2, SizeP50: 40},
 			// Silent both ways: the comments card must leave bob out entirely.
 			{Login: "bob", PRsOpened: 1, SizeP50: -1},
@@ -190,6 +190,13 @@ func TestChartCardExports(t *testing.T) {
 			key: "throughput", title: "PR throughput — Last 30 days",
 			headers: []string{"Period", "Opened", "Merged"},
 			rows:    [][]string{{"2026-06-01", "3", "1"}, {"2026-06-02", "0", "2"}},
+		},
+		{
+			// The four states add up to the total. Bug: dismissed reviews
+			// were in the total and in no column.
+			key: "outcomes", title: "Review outcomes — Last 30 days",
+			headers: []string{"Member", "Approved", "Commented", "Changes req.", "Dismissed", "Total"},
+			rows:    [][]string{{"alice", "3", "2", "1", "1", "7"}, {"carol", "4", "0", "0", "0", "4"}},
 		},
 		{
 			// A week with no merges exports the no-data dash, not "0s".
