@@ -16,16 +16,29 @@ import (
 )
 
 // card is one card in a grid, drawn from the page's render context C.
-// A headline has w cells beside the title and is cut past them. Bodies must
-// fit within (w, h) in the grid; fullscreen bodies may run long, the viewport
-// scrolls them. A card with nothing to draw says so in its headline and
-// returns "" as its body.
+// A headline has w cells and is cut past them, so it picks its wording with
+// fitHeadline. Bodies must fit within (w, h) in the grid; fullscreen bodies
+// may run long, the viewport scrolls them. A card with nothing to draw says
+// so in its headline and returns "" as its body.
 type card[C any] interface {
 	key() string
 	title() string
 	headline(ctx C, w int) string
 	body(ctx C, w, h int, full bool) string
 	export(ctx C) (headers []string, rows [][]string)
+}
+
+// fitHeadline picks the first of forms, given longest first, that fits w
+// cells. It answers "" when none does: the title alone beats a number cut at
+// the edge, which reads as another number. A form that is only a number
+// belongs under a title that says what it counts.
+func fitHeadline(w int, forms ...string) string {
+	for _, s := range forms {
+		if lipgloss.Width(s) <= w {
+			return s
+		}
+	}
+	return ""
 }
 
 // styleCtx is the style vocabulary every card shares; each page embeds it
@@ -346,7 +359,6 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 		titleStyle = lipgloss.NewStyle().Bold(true).Foreground(g.th.Accent)
 	}
 	title := titleStyle.Render(cd.title())
-	head := g.head(" "+cd.headline(ctx, innerW-lipgloss.Width(title)-1), false)
 	// MaxWidth/MaxHeight guard against wrapping: a wrapped title or legend
 	// line would make the card taller than budgeted and clip the footer.
 	guard := lipgloss.NewStyle().MaxWidth(innerW)
@@ -357,6 +369,11 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 	if innerH > 0 {
 		body = cd.body(ctx, innerW, innerH, false)
 	}
+	headW := innerW
+	if body == "" && innerH > 0 {
+		headW *= contentH // an empty card's heading wraps, see below
+	}
+	head := g.head(" "+cd.headline(ctx, headW-lipgloss.Width(title)-1), false)
 	var content string
 	switch {
 	case body != "":

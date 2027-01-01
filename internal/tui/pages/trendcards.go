@@ -59,17 +59,11 @@ func trendDelta(m metrics.Metric) func(th *theme.Theme, curr, prev int, hasPrev 
 }
 
 // weekHeadline joins the latest week's value and its change on the week
-// before in the longest form that fits w cells: "this wk" goes first, then
-// the change, because a number cut at the edge reads as another number.
+// before. A narrow card drops "this wk" first, then the change.
 func weekHeadline(ctx trendCtx, w int, latest, delta string, deltaStyle lipgloss.Style) string {
 	latest = lipgloss.NewStyle().Bold(true).Foreground(ctx.th.Primary).Render(latest)
 	delta = " " + deltaStyle.Render(delta)
-	for _, s := range []string{latest + " this wk" + delta, latest + delta} {
-		if lipgloss.Width(s) <= w {
-			return s
-		}
-	}
-	return latest
+	return fitHeadline(w, latest+" this wk"+delta, latest+delta, latest)
 }
 
 // latestWoW is the headline of a count series.
