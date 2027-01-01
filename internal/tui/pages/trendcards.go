@@ -82,6 +82,7 @@ func latestWoW(ctx trendCtx, metric metrics.Metric, w int) string {
 
 type trendCountCard struct {
 	k, name string
+	counted string // completes "members with no ..."; a title such as "Merged" cannot
 	slot    int
 	metric  metrics.Metric
 }
@@ -184,8 +185,11 @@ func (c trendCountCard) memberRows(ctx trendCtx, w, half int, mark lipgloss.Styl
 			"  "+st.Render(d))
 	}
 	if quiet > 0 {
-		name := strings.ReplaceAll(strings.ToLower(c.name), "prs", "PRs")
-		out = append(out, ctx.faint().Render(fmt.Sprintf("(%d members with no %s)", quiet, name)))
+		noun := "members"
+		if quiet == 1 {
+			noun = "member"
+		}
+		out = append(out, ctx.faint().Render(fmt.Sprintf("(%d %s with no %s)", quiet, noun, c.counted)))
 	}
 	return out
 }

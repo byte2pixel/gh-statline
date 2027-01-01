@@ -36,15 +36,15 @@ func NewTrends(th *theme.Theme, km keys.KeyMap) *Trends {
 	// Three rows of metrics above the movers card, which takes the whole
 	// bottom row: its rows are wide.
 	t.grid = newCardGrid([]card[trendCtx]{
-		trendCountCard{k: "opened", name: "PRs opened", slot: 0, metric: metrics.MetricOpened},
-		trendCountCard{k: "merged", name: "Merged", slot: 1, metric: metrics.MetricMerged},
-		trendCountCard{k: "reviews", name: "Reviews", slot: 2, metric: metrics.MetricReviews},
-		trendCountCard{k: "comments", name: "Comments", slot: 3, metric: metrics.MetricComments},
+		trendCountCard{k: "opened", name: "PRs opened", counted: "PRs opened", slot: 0, metric: metrics.MetricOpened},
+		trendCountCard{k: "merged", name: "Merged", counted: "PRs merged", slot: 1, metric: metrics.MetricMerged},
+		trendCountCard{k: "reviews", name: "Reviews", counted: "reviews", slot: 2, metric: metrics.MetricReviews},
+		trendCountCard{k: "comments", name: "Comments", counted: "comments", slot: 3, metric: metrics.MetricComments},
 		trendDurCard{k: "cycle", name: "Cycle p50", slot: 4,
 			team: func(t metrics.TeamTrend) []time.Duration { return t.Cycle }},
 		trendDurCard{k: "ttfr", name: "TTFR p50", slot: 5,
 			team: func(t metrics.TeamTrend) []time.Duration { return t.TTFR }},
-		trendCountCard{k: "abandoned", name: "Abandoned PRs", slot: 6, metric: metrics.MetricClosed},
+		trendCountCard{k: "abandoned", name: "Abandoned PRs", counted: "abandoned PRs", slot: 6, metric: metrics.MetricClosed},
 		trendDurCard{k: "apprmerge", name: "Appr→merge p50", slot: 7,
 			team: func(t metrics.TeamTrend) []time.Duration { return t.ApprMerge }},
 		trendMoversCard{},
