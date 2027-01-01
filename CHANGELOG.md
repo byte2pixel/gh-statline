@@ -145,6 +145,10 @@
   on a busy computer, the end of an answer the terminal sends at start could
   be read as the `y` key, which replaced whatever was on the clipboard. No
   letter or digit of such an answer acts as a key any more, on any system.
+- First-run setup and `gh statline init` close on the second `esc` in a row, and
+  say so after the first. Before, one `esc` closed them, and so could an answer
+  the terminal sends at start, if it paused after its first character. `ctrl+c`
+  still closes them at once.
 
 ## v0.5.0 (2026-11-01)
 

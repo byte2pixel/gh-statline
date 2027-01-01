@@ -83,6 +83,9 @@ type Model struct {
 
 	width, height int
 	err           error
+	// confirmQuit is set by the esc that asked for another one, so the next
+	// esc in a row may quit.
+	confirmQuit bool
 	// embedded marks a wizard hosted by the running app: it wears the
 	// app's theme, leaves the terminal's background query to its host, and
 	// ends with a DoneMsg rather than tea.Quit.
@@ -124,6 +127,18 @@ func (m Model) finish(team *config.Team, err error) (tea.Model, tea.Cmd) {
 		return m, func() tea.Msg { return DoneMsg{Team: team, Err: err} }
 	}
 	return m, tea.Quit
+}
+
+// escQuits ends the wizard on esc: on the second in a row when it is its own
+// program. The terminal's answers to what such a program asks at start open
+// with an ESC, and when the rest is late, Bubble Tea reads that as the esc key.
+// However late the rest is, its bracket comes before the next answer's ESC.
+func (m Model) escQuits(again bool) (tea.Model, tea.Cmd) {
+	if m.embedded || again {
+		return m.finish(nil, nil)
+	}
+	m.confirmQuit = true
+	return m, nil
 }
 
 type orgItem string
@@ -334,18 +349,23 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "ctrl+c" {
 		return m.finish(nil, nil)
 	}
+	again := m.confirmQuit
+	m.confirmQuit = false
+	if again && (msg.Text == "[" || msg.Text == "]") {
+		return m, nil // the esc was the start of a terminal's answer
+	}
 	switch m.step {
 	case stepLoading:
 		// Only the opening query can be walked out of: the later loads
 		// belong to a choice already made, and finish in a moment.
 		if msg.String() == "esc" && m.login == "" {
-			return m.finish(nil, nil)
+			return m.escQuits(again)
 		}
 		return m, nil
 
 	case stepOrg:
 		if msg.String() == "esc" && m.orgs.FilterState() == list.Unfiltered {
-			return m.finish(nil, nil) // the first step has nothing to go back to
+			return m.escQuits(again) // the first step has nothing to go back to
 		}
 		if msg.String() == "enter" && m.orgs.FilterState() != list.Filtering {
 			switch it := m.orgs.SelectedItem().(type) {
@@ -396,7 +416,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case stepManual:
-		return m.handleManualKey(msg)
+		return m.handleManualKey(msg, again)
 
 	case stepMembers:
 		if m.members.Handle(msg) {
@@ -469,7 +489,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 var splitRE = regexp.MustCompile(`[,\s]+`)
 
-func (m Model) handleManualKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleManualKey(msg tea.KeyPressMsg, again bool) (tea.Model, tea.Cmd) {
 	inputs := []*textinput.Model{&m.manOrg, &m.manMembers, &m.manRepos}
 	switch msg.String() {
 	case "esc":
@@ -477,7 +497,7 @@ func (m Model) handleManualKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.step = stepOrg
 			return m, nil
 		}
-		return m.finish(nil, nil)
+		return m.escQuits(again)
 	case "tab", "down":
 		m.manFocus = (m.manFocus + 1) % len(inputs)
 	case "shift+tab", "up":
@@ -597,6 +617,9 @@ func (m Model) checklistHeightFor(st step) int {
 // wizard, back everywhere else, and the filter's own meanings while one
 // is being typed or is applied to the org list.
 func (m Model) pickerHelp(st step) string {
+	if m.confirmQuit {
+		return m.quitNote()
+	}
 	l, esc := m.orgs, "quit"
 	if m.embedded {
 		esc = "back"
@@ -613,6 +636,11 @@ func (m Model) pickerHelp(st step) string {
 	return m.theme.HelpDesc.Render("↑/↓ move · / filter · enter select · esc " + esc)
 }
 
+// quitNote stands in for a step's help line between the two escs that quit.
+func (m Model) quitNote() string {
+	return lipgloss.NewStyle().Foreground(m.theme.Bad).Render("press esc again to quit setup")
+}
+
 func (m Model) View() tea.View {
 	header := m.theme.Title.Render("Statline setup")
 	if m.login != "" {
@@ -623,6 +651,9 @@ func (m Model) View() tea.View {
 	switch m.step {
 	case stepLoading:
 		body = "\n " + m.spin.View() + " " + m.loading
+		if m.confirmQuit {
+			body += "\n\n " + m.quitNote()
+		}
 	case stepOrg:
 		body = lipgloss.JoinVertical(lipgloss.Left, m.orgs.View(), m.pickerHelp(stepOrg))
 	case stepTeam:
@@ -731,6 +762,10 @@ func (m Model) manualView() string {
 	if m.manErr != "" {
 		parts = append(parts, "", lipgloss.NewStyle().Foreground(m.theme.Bad).Render(m.manErr))
 	}
-	parts = append(parts, "", m.theme.HelpDesc.Render("tab/enter next field · enter on last field continues · esc back"))
+	help := m.theme.HelpDesc.Render("tab/enter next field · enter on last field continues · esc back")
+	if m.confirmQuit {
+		help = m.quitNote()
+	}
+	parts = append(parts, "", help)
 	return lipgloss.JoinVertical(lipgloss.Left, parts...)
 }
