@@ -260,12 +260,51 @@ func TestEmbeddedWizardReportsInsteadOfQuitting(t *testing.T) {
 // first run read them through Outcome as before.
 func TestStandaloneWizardStillQuits(t *testing.T) {
 	m, _ := New(orglessDoer{}, nil).Update(viewerMsg{login: "solo"})
-	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	_, cmd := keys(m, kEsc).Update(kEsc)
 	if cmd == nil {
-		t.Fatal("esc on the first step produced no command")
+		t.Fatal("a second esc on the first step produced no command")
 	}
 	if _, ok := cmd().(tea.QuitMsg); !ok {
 		t.Errorf("standalone esc emitted %#v, want tea.QuitMsg", cmd())
+	}
+}
+
+// An ESC that opens a terminal's answer reaches the wizard as the esc key when
+// the rest of the answer is late, and the bracket after it as a typed one. On
+// no step where esc quits may they close setup, type into it, or leave the
+// next esc to close it.
+func TestTerminalAnswerDoesNotQuit(t *testing.T) {
+	for name, viewer := range map[string]tea.Msg{
+		"loading":     nil,
+		"org list":    viewerMsg{login: "mel", orgs: []string{"acme"}},
+		"manual form": viewerMsg{login: "solo"},
+	} {
+		for _, bracket := range []rune{'[', ']'} {
+			t.Run(name+" "+string(bracket), func(t *testing.T) {
+				var m tea.Model = New(orglessDoer{}, nil)
+				m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+				if viewer != nil {
+					m, _ = m.Update(viewer)
+				}
+				before := plainView(m)
+				for range 2 { // two answers in a row
+					var cmd tea.Cmd
+					if m, cmd = m.Update(kEsc); quits(cmd) {
+						t.Fatal("the ESC of an answer quit setup")
+					}
+					if v := plainView(m); !strings.Contains(v, "press esc again to quit") {
+						t.Errorf("nothing says that another esc quits:\n%s", v)
+					}
+					m, _ = m.Update(tea.KeyPressMsg{Code: bracket, Text: string(bracket)})
+					if v := plainView(m); v != before {
+						t.Errorf("the answer changed the screen to:\n%s\nwant:\n%s", v, before)
+					}
+				}
+				if _, cmd := keys(m, kEsc).Update(kEsc); !quits(cmd) {
+					t.Error("esc twice did not quit setup")
+				}
+			})
+		}
 	}
 }
 
