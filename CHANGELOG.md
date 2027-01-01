@@ -56,6 +56,13 @@
   Only a login too long even then ends in `…`: at 64 columns, one of more than
   about 30 letters. A sparkline or streak without room to show whole waits past
   the edge, where `l` pans to it, and the ranking rule under the list wraps.
+- The person page no longer cuts numbers on a narrow terminal. At 64 columns 28
+  comments received read `2`, and the abandoned rate and the heading of the
+  repo table's Comments column were cut off; a member with counts of three and
+  four digits lost numbers at 80 columns too. From 40 columns up every number
+  is now whole. Numbers too long for two lines take three or more, with the
+  abandoned count beside the PRs, and the repo table shows fewer rows to make
+  room. A repository name too long for its column ends in `…`.
 - The header and the key hints beside a fullscreen card's title now shorten on
   a narrow terminal instead of being cut off. At 80 columns the header ended in
   `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,

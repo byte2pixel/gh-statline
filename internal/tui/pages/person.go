@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"strings"
 
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
@@ -24,6 +25,7 @@ type Person struct {
 	repos    []metrics.RepoBreakdown
 	activity []float64
 
+	head  []string // the stat lines under the name
 	spark sparkline.Model
 	tbl   table.Model
 
@@ -62,9 +64,19 @@ func (p *Person) SetData(login string, row metrics.Row, repos []metrics.RepoBrea
 func (p *Person) SetRow(row metrics.Row) {
 	p.Login = row.Login
 	p.row = row
+	p.rebuild() // the new numbers may take another line
 }
 
-const personSparkH = 4
+const (
+	personSparkH = 4
+	personTableH = 3 // the repo table's least height: its header and one repo
+	// personMinH is the least height the page draws in: the name, two stat
+	// lines, the caption, the sparkline and the smallest table.
+	personMinH = 4 + personSparkH + personTableH
+
+	personRepoW = 32 // the repo column's width where there is room
+	statGap     = "   "
+)
 
 func (p *Person) rebuild() {
 	if p.width <= 0 || p.Login == "" {
@@ -73,6 +85,12 @@ func (p *Person) rebuild() {
 	}
 	p.ready = true
 
+	p.head = p.statLines()
+	// A third stat line takes its row from the repo table. On the shortest
+	// terminals the table has none to give and the sparkline gives it.
+	rest := max(p.height, personMinH) - 1 - len(p.head) - 1 // name, caption
+	sparkH := min(max(rest-personTableH, 1), personSparkH)
+
 	sw := p.width - 4
 	if sw > len(p.activity)*2 {
 		sw = len(p.activity) * 2 // wider bars read better on short windows
@@ -80,18 +98,11 @@ func (p *Person) rebuild() {
 	if sw < 10 {
 		sw = 10
 	}
-	p.spark = sparkline.New(sw, personSparkH,
+	p.spark = sparkline.New(sw, sparkH,
 		sparkline.WithStyle(lipgloss.NewStyle().Foreground(p.theme.Primary)))
 	p.spark.PushAll(p.activity)
 	p.spark.Draw()
 
-	cols := []table.Column{
-		{Title: "Repo", Width: 32},
-		{Title: "PRs", Width: 5},
-		{Title: "Merged", Width: 7},
-		{Title: "Reviews", Width: 8},
-		{Title: "Comments", Width: 9},
-	}
 	rows := make([]table.Row, len(p.repos))
 	for i, r := range p.repos {
 		rows[i] = table.Row{
@@ -102,15 +113,42 @@ func (p *Person) rebuild() {
 			fmt.Sprintf("%d", r.CommentsGiven),
 		}
 	}
-	p.tbl.SetColumns(cols)
+	p.tbl.SetColumns(repoColumns(rows, p.width))
 	p.tbl.SetRows(rows)
 	p.tbl.SetWidth(p.width)
-	// name + stats(2) + sparkline + caption(1)
-	th := p.height - 3 - personSparkH - 1
-	if th < 3 {
-		th = 3
+	p.tbl.SetHeight(max(rest-sparkH, personTableH))
+}
+
+// repoColumns sizes the repo table for w cells. Only the names give way: a
+// count cut short reads as another number. When the names run out of room the
+// counts first give up the cells they can spare.
+func repoColumns(rows []table.Row, w int) []table.Column {
+	cols := []table.Column{
+		{Title: "Repo", Width: personRepoW},
+		{Title: "PRs", Width: 5},
+		{Title: "Merged", Width: 7},
+		{Title: "Reviews", Width: 8},
+		{Title: "Comments", Width: 9},
 	}
-	p.tbl.SetHeight(th)
+	widest := make([]int, len(cols))
+	for i, c := range cols {
+		widest[i] = text.Width(c.Title)
+		for _, r := range rows {
+			widest[i] = max(widest[i], text.Width(r[i]))
+		}
+	}
+	room := w - 2*len(cols) // theme.TableCell pads each cell by one on both sides
+	for _, c := range cols[1:] {
+		room -= c.Width
+	}
+	if room < min(widest[0], personRepoW) {
+		for i := 1; i < len(cols); i++ {
+			room += cols[i].Width - widest[i]
+			cols[i].Width = widest[i]
+		}
+	}
+	cols[0].Width = max(min(room, personRepoW), 1)
+	return cols
 }
 
 // Scroll moves the repo table cursor by delta rows (mouse wheel).
@@ -145,38 +183,70 @@ func (p *Person) View() string {
 	if !p.ready {
 		return ""
 	}
+	lines := []string{lipgloss.NewStyle().Bold(true).Foreground(p.theme.Accent).Render(p.Login)}
+	for _, l := range p.head {
+		lines = append(lines, p.theme.Header.Render(l))
+	}
+	sparkTitle := p.theme.HelpDesc.Render("activity (PRs + reviews per day)")
+	return lipgloss.JoinVertical(lipgloss.Left,
+		append(lines, sparkTitle, p.spark.View(), p.tbl.View())...)
+}
+
+// statLines words the member's counts and timings for the width. Cut at the
+// edge, 28 comments received would read 2, so they shorten or wrap instead.
+// Two lines hold them where they can, the timings on their own (#107), since
+// every further line costs the repo table a row. Otherwise the abandoned
+// count joins the PRs, and the reviews and the timings get a line each, or
+// two where one is not enough.
+func (p *Person) statLines() []string {
 	r := p.row
-	name := lipgloss.NewStyle().Bold(true).Foreground(p.theme.Accent).Render(p.Login)
-	reviews := fmt.Sprintf("%d (%d✓ %d💬 %d±", r.ReviewsGiven, r.Approved, r.Commented, r.ChangesReq)
+	prs := fmt.Sprintf("PRs %d opened · %d merged", r.PRsOpened, r.PRsMerged)
+	prsShort := fmt.Sprintf("PRs %d · %d merged", r.PRsOpened, r.PRsMerged)
+	reviews := fmt.Sprintf("reviews %d (%d✓ %d💬 %d±", r.ReviewsGiven, r.Approved, r.Commented, r.ChangesReq)
 	if r.Dismissed > 0 {
 		reviews += fmt.Sprintf(" %d dism", r.Dismissed)
 	}
 	reviews += ")"
-	stats := fmt.Sprintf("PRs %d opened · %d merged   reviews %s   comments %d given / %d received",
-		r.PRsOpened, r.PRsMerged, reviews, r.CommentsGiven, r.CommentsRecv)
-	if text.Width(stats) > p.width {
-		// Cut at the edge, the last count would read as a smaller one.
-		stats = fmt.Sprintf("PRs %d · %d merged   reviews %s   comments %d given / %d recv",
-			r.PRsOpened, r.PRsMerged, reviews, r.CommentsGiven, r.CommentsRecv)
+	comments := fmt.Sprintf("comments %d given / %d received", r.CommentsGiven, r.CommentsRecv)
+	commentsShort := fmt.Sprintf("comments %d given / %d recv", r.CommentsGiven, r.CommentsRecv)
+	timings := []string{
+		"cycle " + metrics.FmtDur(r.CycleTimeP50),
+		"first review " + metrics.FmtDur(r.TTFRP50),
+		"appr→merge " + metrics.FmtDur(r.ApprMergeP50),
 	}
-	statsLine := p.theme.Header.Render(stats)
-	// The timings on their own line (#107): appended to the counts they
-	// wrapped under 120 columns and stole the row from the repo table.
-	abandoned := fmt.Sprintf("%d", r.PRsClosed)
+	abandoned := fmt.Sprintf("abandoned %d", r.PRsClosed)
 	if rate := abandonRate(r.PRsClosed, r.PRsMerged); rate != "" {
 		abandoned += " (" + rate + ")"
 	}
-	timings := fmt.Sprintf("cycle %s · first review %s · appr→merge %s   abandoned %s",
-		metrics.FmtDur(r.CycleTimeP50), metrics.FmtDur(r.TTFRP50), metrics.FmtDur(r.ApprMergeP50), abandoned)
-	timingsLine := p.theme.Header.Render(timings)
 
-	sparkTitle := p.theme.HelpDesc.Render("activity (PRs + reviews per day)")
-	return lipgloss.JoinVertical(lipgloss.Left,
-		name,
-		statsLine,
-		timingsLine,
-		sparkTitle,
-		p.spark.View(),
-		p.tbl.View(),
-	)
+	counts := text.Fit(p.width,
+		prs+statGap+reviews+statGap+comments,
+		prsShort+statGap+reviews+statGap+commentsShort)
+	times := text.Fit(p.width, strings.Join(timings, " · ")+statGap+abandoned)
+	if counts != "" && times != "" {
+		return []string{counts, times}
+	}
+
+	lines := wrapParts(p.width, statGap, prs, abandoned)
+	if l := text.Fit(p.width, reviews+statGap+comments, reviews+statGap+commentsShort); l != "" {
+		lines = append(lines, l)
+	} else {
+		lines = append(lines, reviews, comments)
+	}
+	return append(lines, wrapParts(p.width, " · ", timings...)...)
+}
+
+// wrapParts joins parts with sep, starting a new line before a part that
+// would run past w cells.
+func wrapParts(w int, sep string, parts ...string) []string {
+	lines := []string{parts[0]}
+	for _, part := range parts[1:] {
+		last := len(lines) - 1
+		if joined := lines[last] + sep + part; text.Width(joined) <= w {
+			lines[last] = joined
+		} else {
+			lines = append(lines, part)
+		}
+	}
+	return lines
 }
