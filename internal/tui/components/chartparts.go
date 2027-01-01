@@ -53,32 +53,51 @@ type Seg struct {
 	Style lipgloss.Style
 }
 
-// StackedRow renders segments on a shared scale with 1-cell gaps between
-// nonzero segments (the spacer rule), followed by a printed total.
+// StackedRow renders segments on one scale with 1-cell gaps between nonzero
+// segments (the spacer rule), followed by a printed total. A bar too narrow
+// to give every segment a cell keeps the first ones.
 func StackedRow(label string, labelW int, segs []Seg, max float64, barW int,
 	display string, txt, value lipgloss.Style) string {
+	var parts []Seg
+	for _, s := range segs {
+		if scaleTo(s.Value, max, barW) > 0 {
+			parts = append(parts, s)
+		}
+	}
+	parts = parts[:min(len(parts), (barW+1)/2)]
 	var b strings.Builder
 	used := 0
-	for _, s := range segs {
-		n := scaleTo(s.Value, max, barW-used)
-		if n == 0 {
-			continue
-		}
-		if used > 0 {
+	for i, n := range stackCells(parts, max, barW) {
+		if i > 0 {
 			b.WriteString(" ")
 			used++
-			if used >= barW {
-				break
-			}
 		}
-		b.WriteString(s.Style.Render(strings.Repeat("█", n)))
+		b.WriteString(parts[i].Style.Render(strings.Repeat("█", n)))
 		used += n
-	}
-	if used > barW {
-		used = barW
 	}
 	return txt.Render(Pad(label, labelW)) + " " + b.String() +
 		strings.Repeat(" ", barW-used+1) + value.Render(display)
+}
+
+// stackCells sizes the parts of one stacked bar. All of them scale to the
+// same room, so equal values draw equal lengths wherever they stand. Where
+// rounding up, or the one-cell minimum, would overrun the cells the gaps
+// leave, the room shrinks for every part: the bar ends a cell or two short
+// rather than one part giving way.
+func stackCells(parts []Seg, max float64, barW int) []int {
+	cells := make([]int, len(parts))
+	free := barW - (len(parts) - 1)
+	for room := free; room > 0; room-- {
+		used := 0
+		for i, p := range parts {
+			cells[i] = scaleTo(p.Value, max, room)
+			used += cells[i]
+		}
+		if used <= free {
+			break
+		}
+	}
+	return cells
 }
 
 var blockEighths = []rune(" ▁▂▃▄▅▆▇█")
