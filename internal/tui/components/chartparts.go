@@ -82,7 +82,7 @@ func StackedRow(label string, labelW int, segs []Seg, max float64, barW int,
 // stackCells sizes the parts of one stacked bar. All of them scale to the
 // same room, so equal values draw equal lengths wherever they stand. Where
 // rounding up, or the one-cell minimum, would overrun the cells the gaps
-// leave, the room shrinks for every part: the bar ends a cell or two short
+// leave, the room shrinks for every part: the bar ends up to three cells short
 // rather than one part giving way.
 func stackCells(parts []Seg, max float64, barW int) []int {
 	cells := make([]int, len(parts))

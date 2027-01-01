@@ -151,6 +151,26 @@ func TestPersonRendersStatsAndRepoTable(t *testing.T) {
 	}
 }
 
+// Bug: the stat line counted a dismissed review in the total and named it
+// nowhere, so 6 read (3✓ 0💬 2±). Naming it takes cells an 80-column terminal
+// lacks, and a line cut at the edge would show 2 comments received for 28.
+func TestPersonNamesDismissedReviews(t *testing.T) {
+	row := metrics.Row{
+		Login: "liam", PRsOpened: 4, PRsMerged: 4, ReviewsGiven: 6, Approved: 3, ChangesReq: 2, Dismissed: 1,
+		CommentsGiven: 13, CommentsRecv: 28,
+	}
+	for w, want := range map[int]string{
+		88: "PRs 4 opened · 4 merged   reviews 6 (3✓ 0💬 2± 1 dism)   comments 13 given / 28 received",
+		80: "PRs 4 · 4 merged   reviews 6 (3✓ 0💬 2± 1 dism)   comments 13 given / 28 recv",
+	} {
+		p := newTestPerson(w, 20, 30)
+		p.SetData("liam", row, personRepos(), activity(30))
+		if got := strings.TrimRight(strings.Split(plain(p.View()), "\n")[1], " "); got != want {
+			t.Errorf("%d columns:\n got %q\nwant %q", w, got, want)
+		}
+	}
+}
+
 // The export is the member's own document: the login heads it, not the
 // team, and the table is the page's repo breakdown.
 func TestPersonExportIsTheMemberDoc(t *testing.T) {

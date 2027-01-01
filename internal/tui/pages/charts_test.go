@@ -796,6 +796,45 @@ func TestFullscreenRowsShowTheirWholeValue(t *testing.T) {
 	}
 }
 
+// outcomesBody is the Review outcomes card of rows, in w cells.
+func outcomesBody(rows []metrics.Row, w, h int, full bool) string {
+	th := theme.New(true)
+	ctx := renderCtx{styleCtx: styleCtx{&th}, d: &metrics.Dashboard{Rows: rows}, grow: 1}
+	return plain(outcomesCard{}.body(ctx, w, h, full))
+}
+
+// Bug: Review outcomes counted dismissed reviews in its total alone. Four
+// approvals, a comment and a dismissed review read 6 (4/1/0), beside a bar one
+// review short. Here a review is two cells, and six reviews fill the bar.
+func TestReviewOutcomesPartsAddUpToTheTotal(t *testing.T) {
+	got := outcomesBody([]metrics.Row{
+		{Login: "lucia", ReviewsGiven: 6, Approved: 4, Commented: 1, Dismissed: 1},
+		{Login: "wes", ReviewsGiven: 6, Approved: 1, Commented: 4, ChangesReq: 1},
+	}, 36, 10, true)
+	want := "█ appr  █ cmnt  █ chgrq  █ dism\n" +
+		"lucia  ████████ ██ ██ 6 (4/1/0/1)\n" +
+		"wes    ██ ████████ ██ 6 (1/4/1/0)"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// The same bug on a narrow terminal, where a fourth part needs cells of its
+// own: 21 are what a card has at 75 columns, and the fewest that hold the
+// legend of a team without dismissed reviews.
+func TestReviewOutcomesKeepsEveryPartInANarrowCard(t *testing.T) {
+	got := outcomesBody([]metrics.Row{
+		{Login: "aiko", ReviewsGiven: 11, Approved: 2, Commented: 6, ChangesReq: 2, Dismissed: 1},
+		{Login: "maria-fernandez", ReviewsGiven: 7, Approved: 4, Commented: 1, ChangesReq: 1, Dismissed: 1},
+	}, 21, 3, false)
+	want := "█appr █cmnt █chg █dis\n" +
+		"aiko       █ █ █ █ 11\n" +
+		"maria-fer… █ █ █ █ 7"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // Bug: the oldest open PR's line was cut at the right edge wherever it ran
 // out of cells, its number included.
 func TestOldestPRKeepsItsNumber(t *testing.T) {

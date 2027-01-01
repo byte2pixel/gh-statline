@@ -47,15 +47,18 @@ func PersonDoc(login string, w metrics.Window, row metrics.Row, repos []metrics.
 			Text(r.Repo), Num(r.PRsOpened), Num(r.PRsMerged), Num(r.ReviewsGiven), Num(r.CommentsGiven),
 		})
 	}
+	reviews := fmt.Sprintf("%d approved, %d commented, %d changes requested", row.Approved, row.Commented, row.ChangesReq)
+	if row.Dismissed > 0 {
+		reviews += fmt.Sprintf(", %d dismissed", row.Dismissed)
+	}
 	return Doc{
 		View:  "person",
 		Title: login + " — " + w.Label,
 		// The counts, then the timings and the abandoned PRs, as the two
 		// lines of the person page read; the lead is one line by contract.
-		Lead: fmt.Sprintf("PRs opened %d · merged %d · reviews given %d (%d approved, %d commented, %d changes requested) · comments given %d / received %d"+
+		Lead: fmt.Sprintf("PRs opened %d · merged %d · reviews given %d (%s) · comments given %d / received %d"+
 			" · cycle p50 %s · first review p50 %s · approval to merge p50 %s · closed unmerged %d",
-			row.PRsOpened, row.PRsMerged, row.ReviewsGiven, row.Approved, row.Commented,
-			row.ChangesReq, row.CommentsGiven, row.CommentsRecv,
+			row.PRsOpened, row.PRsMerged, row.ReviewsGiven, reviews, row.CommentsGiven, row.CommentsRecv,
 			metrics.FmtDur(row.CycleTimeP50), metrics.FmtDur(row.TTFRP50), metrics.FmtDur(row.ApprMergeP50), row.PRsClosed),
 		Meta:   Meta{Window: windowMeta(w)},
 		Sheets: []Sheet{totals, byRepo},

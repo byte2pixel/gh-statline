@@ -42,7 +42,7 @@ func TestTeamStatsGolden(t *testing.T) {
 func TestPersonGolden(t *testing.T) {
 	want := `## alice — Last 30 days
 
-PRs opened 9 · merged 7 · reviews given 10 (5 approved, 3 commented, 1 changes requested) · comments given 12 / received 4 · cycle p50 26.0h · first review p50 45m · approval to merge p50 3.0h · closed unmerged 2
+PRs opened 9 · merged 7 · reviews given 10 (5 approved, 3 commented, 1 changes requested, 1 dismissed) · comments given 12 / received 4 · cycle p50 26.0h · first review p50 45m · approval to merge p50 3.0h · closed unmerged 2
 
 | Repo | PRs | Merged | Reviews | Comments |
 |---|---:|---:|---:|---:|
