@@ -239,26 +239,30 @@ func (o outcomesCard) body(ctx renderCtx, w, h int, full bool) string {
 	if legend != "" && (full || h >= 3) { // tiny previews spend every line on reviewers
 		lines = append(lines, legend)
 	}
-	most := rs[0].ReviewsGiven
-	valueW, widest := 3, digits(most)
+	display := func(r metrics.Row) string {
+		if full {
+			return fmt.Sprintf("%d (%d/%d/%d)", r.ReviewsGiven, r.Approved, r.Commented, r.ChangesReq)
+		}
+		return strconv.Itoa(r.ReviewsGiven)
+	}
+	valueW, widest := 3, 0
 	if full {
-		valueW, widest = 14, 14
+		valueW = 14
+	}
+	for _, r := range rs {
+		widest = max(widest, len(display(r)))
 	}
 	labelW, barW := barWidths(w, memberLabelW(rs), widest, valueW)
 	for _, r := range rs {
 		if !full && len(lines) >= h {
 			break
 		}
-		display := strconv.Itoa(r.ReviewsGiven)
-		if full {
-			display = fmt.Sprintf("%d (%d/%d/%d)", r.ReviewsGiven, r.Approved, r.Commented, r.ChangesReq)
-		}
 		lines = append(lines, components.StackedRow(r.Login, labelW,
 			[]components.Seg{
 				{Value: float64(r.Approved) * ctx.grow, Style: ctx.mark(1)},
 				{Value: float64(r.Commented) * ctx.grow, Style: ctx.mark(0)},
 				{Value: float64(r.ChangesReq) * ctx.grow, Style: ctx.mark(2)},
-			}, float64(most), barW, display, ctx.label(), ctx.value()))
+			}, float64(rs[0].ReviewsGiven), barW, display(r), ctx.label(), ctx.value()))
 	}
 	return finish(lines, h, full)
 }
@@ -292,17 +296,26 @@ func (cycleCard) headline(ctx renderCtx, w int) string {
 }
 
 func (c cycleCard) body(ctx renderCtx, w, h int, full bool) string {
+	display := func(p metrics.TrendPoint) string {
+		switch {
+		case p.Merged == 0:
+			return "–"
+		case full:
+			return fmt.Sprintf("%s (%d merged)", metrics.FmtDur(p.Median), p.Merged)
+		}
+		return metrics.FmtDur(p.Median)
+	}
 	var longest time.Duration
 	valueW, widest := 6, 0
+	if full {
+		valueW = 14
+	}
 	for _, p := range ctx.d.Trend {
 		longest = max(longest, p.Median)
-		widest = max(widest, text.Width(metrics.FmtDur(p.Median)))
+		widest = max(widest, text.Width(display(p)))
 	}
 	if longest == 0 {
 		return "" // the headline already says there were no merges
-	}
-	if full {
-		valueW, widest = 14, 14
 	}
 	labelW, barW := barWidths(w, len("01/02"), widest, valueW)
 	var lines []string
@@ -314,15 +327,8 @@ func (c cycleCard) body(ctx renderCtx, w, h int, full bool) string {
 		if !full && len(lines) >= h {
 			break
 		}
-		display := metrics.FmtDur(p.Median)
-		if p.Merged == 0 {
-			display = "–"
-		}
-		if full && p.Merged > 0 {
-			display = fmt.Sprintf("%s (%d merged)", metrics.FmtDur(p.Median), p.Merged)
-		}
 		lines = append(lines, components.BarRow(p.WeekStart.Format("01/02"), labelW,
-			p.Median.Seconds()*ctx.grow, longest.Seconds(), barW, display, ctx.mark(1), ctx.label(), ctx.value()))
+			p.Median.Seconds()*ctx.grow, longest.Seconds(), barW, display(p), ctx.mark(1), ctx.label(), ctx.value()))
 	}
 	return finish(lines, h, full)
 }

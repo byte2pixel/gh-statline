@@ -28,7 +28,8 @@
   narrows its columns and then puts more hours in each, and long logins end in
   `…`. Legends and titles use shorter words, or the legend is left out. PR
   throughput keeps its newest days; before, it lost them. Counts of four digits
-  in "Who reviews whom" are whole at any width, in fullscreen too.
+  in "Who reviews whom" are whole at any width, in fullscreen too, and
+  fullscreen Cycle time no longer loses the end of `28.6h (12 merged)`.
 - The header and the key hints beside a fullscreen card's title now shorten on
   a narrow terminal instead of being cut off. At 80 columns the header ended in
   `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,

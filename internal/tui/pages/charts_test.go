@@ -772,6 +772,30 @@ func TestChartsCardsNeverCutACount(t *testing.T) {
 	}
 }
 
+// Bug: fullscreen sized a row's value at 14 cells, so Cycle time read
+// "28.6h (12 merged" at any width and a breakdown of four digits lost its
+// last one. A reader pans only what they know is missing.
+func TestFullscreenRowsShowTheirWholeValue(t *testing.T) {
+	th := theme.New(true)
+	d := demoCharts()
+	d.Rows[0].ReviewsGiven, d.Rows[0].Approved, d.Rows[0].Commented, d.Rows[0].ChangesReq = 1204, 890, 250, 64
+	last := len(d.Trend) - 1
+	d.Trend[last].Median, d.Trend[last].Merged = 28*time.Hour+36*time.Minute, 12
+	for _, w := range []int{60, 80, 160} {
+		c := NewCharts(&th, keys.Default())
+		c.SetSize(w, 21)
+		_ = c.SetData(d)
+		for key, want := range map[string]string{
+			"outcomes": "1204 (890/250/64)", "cycle": "28.6h (12 merged)",
+		} {
+			c.grid.openFull(key)
+			if view := plain(c.View()); !strings.Contains(view, want) {
+				t.Errorf("%d columns: fullscreen %s lost part of %q:\n%s", w, key, want, view)
+			}
+		}
+	}
+}
+
 // Bug: the oldest open PR's line was cut at the right edge wherever it ran
 // out of cells, its number included.
 func TestOldestPRKeepsItsNumber(t *testing.T) {
