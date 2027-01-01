@@ -74,14 +74,16 @@ func TestPersonViewEmptyUntilSizedAndLoaded(t *testing.T) {
 	}
 }
 
-// The sparkline takes the width less a margin, but no more than two cells
-// per day so short windows get wider bars, and never under ten cells.
+// With a bar per day the sparkline takes the width less a margin, but no more
+// than two cells per day and never under ten. A bar takes one cell, so the rest
+// stay blank. Where a bar adds up several days, it is as wide as its bars.
 func TestPersonSparklineWidth(t *testing.T) {
 	for _, tc := range []struct {
 		w, days, want int
 	}{
 		{100, 30, 60}, // capped at two cells per day
 		{100, 60, 96}, // width - 4
+		{80, 91, 46},  // two days a bar
 		{12, 30, 10},  // floor, from a narrow terminal
 		{100, 3, 10},  // floor, from a short window
 	} {

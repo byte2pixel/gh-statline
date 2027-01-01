@@ -98,7 +98,8 @@ func (p *Person) rebuild() {
 	p.barDays = barDays
 	sw := len(bars) // no blank start, which would read as quiet days
 	if barDays == 1 {
-		// wider bars read better on short windows
+		// Up to two cells per day, though a bar takes one: the rest stay blank
+		// ahead of the oldest day.
 		sw = max(min(room, 2*len(bars)), personSparkW)
 	}
 	p.spark = sparkline.New(sw, sparkH,
