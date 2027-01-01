@@ -1334,7 +1334,7 @@ func (m Model) View() tea.View {
 	status := m.statusLine()
 	helpView := m.help.View(m.footerKeys())
 
-	body := m.page().View()
+	body := m.pageView()
 	switch m.overlay {
 	case overlayRange:
 		body = lipgloss.Place(m.width, m.contentHeight(), lipgloss.Center, lipgloss.Center,
@@ -1360,6 +1360,22 @@ func (m Model) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
+}
+
+// minWidth is the narrowest terminal a page is drawn on. Every page keeps its
+// numbers whole down to it; below it the edge would cut some, and -100% cut to
+// -100 still reads as a number.
+const minWidth = 64
+
+// pageView is the active page or, on a terminal under minWidth, a message in
+// its place. An open overlay covers either.
+func (m Model) pageView() string {
+	if m.width >= minWidth {
+		return m.page().View()
+	}
+	msg := fmt.Sprintf("terminal too narrow (need ≥ %d columns)\nresize to see this page", minWidth)
+	msg = m.theme.HelpDesc.Width(min(m.width, lipgloss.Width(msg))).Render(msg) // wraps when narrower still
+	return lipgloss.Place(m.width, m.contentHeight(), lipgloss.Center, lipgloss.Center, msg)
 }
 
 func (m Model) headerLine() string {

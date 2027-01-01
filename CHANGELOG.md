@@ -46,10 +46,9 @@
 - The Movers card on Trends no longer cuts its right-hand list on a narrow
   terminal. At 64 columns a faller showed a name and a metric but no change,
   and with logins of seven letters or more part of the change was missing at 80
-  columns too. Every mover now shows its whole change at any width from 52
-  columns: the card narrows its gaps, then drops the streak, writes `merged`
-  for `PRs merged`, ends long logins in `…` and last drops the two counts.
-  Fullscreen (`f`) has them all.
+  columns too. Every mover now shows its whole change: the card narrows its
+  gaps, then drops the streak, writes `merged` for `PRs merged`, ends long
+  logins in `…` and last drops the two counts. Fullscreen (`f`) has them all.
 - Fullscreen Movers no longer cuts the change on a narrow terminal either. At
   64 columns one login of 20 letters made `+200%` read `+200` on every line.
   The list now narrows its gaps, then moves the sparkline behind the change.
@@ -59,14 +58,18 @@
 - The person page no longer cuts numbers on a narrow terminal. At 64 columns 28
   comments received read `2`, and the abandoned rate and the heading of the
   repo table's Comments column were cut off; a member with counts of three and
-  four digits lost numbers at 80 columns too. From 40 columns up every number
-  is now whole. Numbers too long for two lines take three or more, with the
+  four digits lost numbers at 80 columns too. Every number is now whole.
+  Numbers too long for two lines take three or more, with the
   abandoned count beside the PRs, and the repo table shows fewer rows to make
   room. A repository name too long for its column ends in `…`.
 - The summary line of the sync status view (`S`) no longer runs off a narrow
   terminal. It takes 84 columns for a local-only team, so at 80 columns
   `local-only (no_sync)` read `local-only (no_s`. A summary too long for one
   line now continues on the next.
+- On a terminal narrower than 64 columns every page now gives way to a message
+  saying that it is too narrow. Before, pages were drawn at any width and the
+  edge could cut a number: at 40 columns a fall of 100% on the Movers card
+  read `-100`.
 - The header and the key hints beside a fullscreen card's title now shorten on
   a narrow terminal instead of being cut off. At 80 columns the header ended in
   `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,
