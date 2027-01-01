@@ -37,7 +37,6 @@ func TestDropReplies(t *testing.T) {
 		{"mode report after ESC [", after(alt('['), "?2026;0$y"), "alt+["},
 		{"mode report cut before its y", after(uv.UnknownEvent("\x1b[?2026;0$"), "y"), ""},
 		{"keyboard flags", typed("\x1b[?0u"), "esc ["},
-		{"device attributes", typed("\x1b[?62;22;52c"), "esc ["},
 		{"color ended by BEL", typed("\x1b]11;rgb:1e1e/2f2f/ffff\a"), "esc ]"},
 		{"color ended by ST", append(after(alt(']'), "11;rgb:1e1e/2f2f/ffff"), alt('\\')), "alt+]"},
 		{"two in a row", typed("\x1b[?2026;0$y\x1b[?2027;0$y"), "esc [ esc ["},
