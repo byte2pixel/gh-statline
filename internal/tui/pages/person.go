@@ -25,9 +25,10 @@ type Person struct {
 	repos    []metrics.RepoBreakdown
 	activity []float64
 
-	head  []string // the stat lines under the name
-	spark sparkline.Model
-	tbl   table.Model
+	head    []string // the stat lines under the name
+	spark   sparkline.Model
+	barDays int // the days one sparkline bar adds up
+	tbl     table.Model
 
 	width, height int
 	ready         bool
@@ -69,7 +70,8 @@ func (p *Person) SetRow(row metrics.Row) {
 
 const (
 	personSparkH = 4
-	personTableH = 3 // the repo table's least height: its header and one repo
+	personSparkW = 10 // the sparkline's least width
+	personTableH = 3  // the repo table's least height: its header and one repo
 	// personMinH is the least height the page draws in: the name, two stat
 	// lines, the caption, the sparkline and the smallest table.
 	personMinH = 4 + personSparkH + personTableH
@@ -91,16 +93,18 @@ func (p *Person) rebuild() {
 	rest := max(p.height, personMinH) - 1 - len(p.head) - 1 // name, caption
 	sparkH := min(max(rest-personTableH, 1), personSparkH)
 
-	sw := p.width - 4
-	if sw > len(p.activity)*2 {
-		sw = len(p.activity) * 2 // wider bars read better on short windows
-	}
-	if sw < 10 {
-		sw = 10
+	room := max(p.width-4, personSparkW)
+	bars, barDays := activityBars(p.activity, room)
+	p.barDays = barDays
+	sw := len(bars) // no blank start, which would read as quiet days
+	if barDays == 1 {
+		// Up to two cells per day, though a bar takes one: the rest stay blank
+		// ahead of the oldest day.
+		sw = max(min(room, 2*len(bars)), personSparkW)
 	}
 	p.spark = sparkline.New(sw, sparkH,
 		sparkline.WithStyle(lipgloss.NewStyle().Foreground(p.theme.Primary)))
-	p.spark.PushAll(p.activity)
+	p.spark.PushAll(bars)
 	p.spark.Draw()
 
 	rows := make([]table.Row, len(p.repos))
@@ -117,6 +121,20 @@ func (p *Person) rebuild() {
 	p.tbl.SetRows(rows)
 	p.tbl.SetWidth(p.width)
 	p.tbl.SetHeight(max(rest-sparkH, personTableH))
+}
+
+// activityBars fits the daily counts into w bars and returns the days each bar
+// adds up: the sparkline draws a bar per cell and drops the oldest past its
+// width without a word. Bars end at the newest day, so the oldest may add up
+// fewer days.
+func activityBars(days []float64, w int) (bars []float64, per int) {
+	per = max((len(days)+w-1)/w, 1)
+	bars = make([]float64, (len(days)+per-1)/per)
+	short := len(bars)*per - len(days)
+	for i, n := range days {
+		bars[(i+short)/per] += n
+	}
+	return bars, per
 }
 
 // repoColumns sizes the repo table for w cells. Only the names give way: a
@@ -187,7 +205,11 @@ func (p *Person) View() string {
 	for _, l := range p.head {
 		lines = append(lines, p.theme.Header.Render(l))
 	}
-	sparkTitle := p.theme.HelpDesc.Render("activity (PRs + reviews per day)")
+	per := "day"
+	if p.barDays > 1 {
+		per = fmt.Sprintf("%d days", p.barDays)
+	}
+	sparkTitle := p.theme.HelpDesc.Render("activity (PRs + reviews per " + per + ")")
 	return lipgloss.JoinVertical(lipgloss.Left,
 		append(lines, sparkTitle, p.spark.View(), p.tbl.View())...)
 }
