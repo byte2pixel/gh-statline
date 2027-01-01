@@ -131,6 +131,10 @@
   such a pause takes longer. A cache that already has such a gap keeps it;
   `sync --backfill N`, with N reaching back past the date `doctor` prints for
   that repository, fetches it.
+- Statline no longer copies a view by itself as it starts. On Windows, mostly
+  on a busy computer, the end of an answer the terminal sends at start could
+  be read as the `y` key, which replaced whatever was on the clipboard. No
+  letter or digit of such an answer acts as a key any more, on any system.
 
 ## v0.5.0 (2026-11-01)
 
