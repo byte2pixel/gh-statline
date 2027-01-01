@@ -440,7 +440,7 @@ func TestAbandonedRiseReadsAsBadNews(t *testing.T) {
 		{metrics.Mover{Login: "a", Metric: metrics.MetricClosed, Prior: 8, Recent: 2, Pct: -75}, ctx.good()},
 		{metrics.Mover{Login: "a", Metric: metrics.MetricMerged, Prior: 2, Recent: 8, Pct: 300}, ctx.good()},
 	} {
-		if line := moverLine(ctx, c.m, 6, false); !strings.HasPrefix(line, c.want.Render(c.m.Arrow())) {
+		if line := moverLine(ctx, c.m, moverForms[0].measure([]metrics.Mover{c.m}), false); !strings.HasPrefix(line, c.want.Render(c.m.Arrow())) {
 			t.Errorf("%s %s: arrow has the wrong colour: %q", c.m.Metric, c.m.ChangeLabel(), line)
 		}
 	}
@@ -457,5 +457,128 @@ func TestAbandonedRiseReadsAsBadNews(t *testing.T) {
 	rose := lipgloss.NewStyle().Foreground(ctx.th.Bad).Render("▲300%")
 	if len(rows) != 1 || !strings.Contains(rows[0], rose) {
 		t.Errorf("per-member change = %q, want the rise in the bad colour", rows)
+	}
+}
+
+// moverMember is a member active on one metric, newest week last.
+func moverMember(login string, metric metrics.Metric, weeks ...int) metrics.MemberTrend {
+	zero := make([]int, len(weeks))
+	m := metrics.MemberTrend{Login: login, Opened: zero, Merged: zero, Reviews: zero, Comments: zero, Closed: zero}
+	switch metric {
+	case metrics.MetricOpened:
+		m.Opened = weeks
+	case metrics.MetricMerged:
+		m.Merged = weeks
+	case metrics.MetricReviews:
+		m.Reviews = weeks
+	case metrics.MetricComments:
+		m.Comments = weeks
+	case metrics.MetricClosed:
+		m.Closed = weeks
+	}
+	return m
+}
+
+// moverRows are the lines of the movers box under its heading, outer spaces
+// dropped.
+func moverRows(t *testing.T, w, h int, members []metrics.MemberTrend) []string {
+	t.Helper()
+	d := bigTrendData(0)
+	d.Members = members
+	_, box, ok := strings.Cut(plain(newTestTrends(w, h, d).View()), "Movers last 4w")
+	if !ok {
+		t.Fatalf("%d×%d: no movers card", w, h)
+	}
+	var rows []string
+	for _, line := range strings.Split(box, "\n")[1:] {
+		if strings.HasPrefix(line, "╰") {
+			break
+		}
+		if row := strings.TrimSpace(strings.Trim(line, "│")); row != "" {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+// Bug: on a 64-column terminal the movers card was cut inside its right-hand
+// list, so a faller showed a name and a metric and no change. The members are
+// the six movers of the seeded demo team, as read off
+// seed/testdata/trends.golden.md.
+func TestMoversShortenInsteadOfBeingCut(t *testing.T) {
+	demo := []metrics.MemberTrend{
+		moverMember("rosa", metrics.MetricMerged, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 2, 1),
+		moverMember("wes", metrics.MetricReviews, 3, 1, 3, 0, 0, 0, 1, 0, 1, 2, 1, 2),
+		moverMember("aiko", metrics.MetricReviews, 1, 1, 2, 0, 0, 2, 0, 0, 2, 3, 4, 2),
+		moverMember("yusuf", metrics.MetricMerged, 0, 2, 0, 0, 2, 1, 0, 1, 0, 0, 0, 0),
+		moverMember("nadia", metrics.MetricReviews, 0, 2, 0, 0, 1, 1, 3, 2, 0, 0, 0, 1),
+		moverMember("elena", metrics.MetricComments, 5, 2, 2, 3, 2, 8, 3, 5, 0, 0, 0, 3),
+	}
+	for _, tc := range []struct {
+		w    int
+		want []string
+	}{
+		{80, []string{
+			"▲ rosa    PRs merged    0 → 4     new  ▼ yusuf   PRs merged    4 → 0   -100%",
+			"▲ wes     reviews       1 → 6   +500%  ▼ nadia   reviews       7 → 1    -86%",
+			"▲ aiko    reviews       2 → 11  +450%  ▼ elena   comments     18 → 3    -83%",
+		}},
+		{64, []string{
+			"▲ rosa merged  0 → 4    new   ▼ yusuf merged    4 → 0 -100%",
+			"▲ wes  reviews 1 → 6  +500%   ▼ nadia reviews   7 → 1  -86%",
+			"▲ aiko reviews 2 → 11 +450%   ▼ elena comments 18 → 3  -83%",
+		}},
+		{52, []string{
+			"▲ rosa merged    new    ▼ yusuf merged   -100%",
+			"▲ wes  reviews +500%    ▼ nadia reviews   -86%",
+			"▲ aiko reviews +450%    ▼ elena comments  -83%",
+		}},
+	} {
+		if got := moverRows(t, tc.w, 21, demo); !slices.Equal(got, tc.want) {
+			t.Errorf("%d columns:\n got %q\nwant %q", tc.w, got, tc.want)
+		}
+	}
+}
+
+// The same bug for long logins, streaks and counts past three digits, which
+// cut a change at 80 columns too: a +9900% that reads +99 is another number.
+func TestMoversNeverCutAChange(t *testing.T) {
+	members := []metrics.MemberTrend{
+		moverMember("christopher-oconnell", metrics.MetricComments, 0, 0, 0, 0, 0, 4, 4, 4, 200, 300, 340, 360),
+		moverMember("maria-fernandez", metrics.MetricOpened, 2, 2, 2, 2, 2, 2, 2, 2, 5, 6, 8, 13),
+		moverMember("li", metrics.MetricClosed, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2),
+		moverMember("aleksandra-wisniewska", metrics.MetricComments, 300, 300, 300, 300, 390, 300, 300, 260, 50, 40, 30, 5),
+		moverMember("bartholomew-jones", metrics.MetricMerged, 9, 9, 9, 9, 9, 9, 9, 9, 6, 4, 3, 2),
+		moverMember("jo", metrics.MetricReviews, 5, 5, 5, 5, 5, 5, 5, 5, 5, 3, 1, 1),
+	}
+	d := bigTrendData(0)
+	d.Members = members
+	ctx := newTestTrends(80, 21, d).ctx()
+	change := regexp.MustCompile(`new|[+-]\d+%`)
+	want := [][]string{{"new", "-90%"}, {"+9900%", "-58%"}, {"+300%", "-50%"}} // riser, faller
+	for w := 52; w <= 160; w++ {
+		rows := strings.Split(plain(trendMoversCard{}.body(ctx, w-4, 3, false)), "\n")
+		if len(rows) != len(want) {
+			t.Fatalf("%d columns: %d rows, want %d: %q", w, len(rows), len(want), rows)
+		}
+		for i, row := range rows {
+			if got := lipgloss.Width(row); got > w-4 {
+				t.Errorf("%d columns: row %d takes %d cells of the card's %d: %q", w, i, got, w-4, row)
+			}
+			if got := change.FindAllString(row, -1); !slices.Equal(got, want[i]) {
+				t.Errorf("%d columns: row %d shows the changes %q, want %q: %q", w, i, got, want[i], row)
+			}
+		}
+	}
+
+	// What gives way, in order: the streak, the end of a long login, the counts.
+	for w, want := range map[int]string{
+		160: "▲ christopher-oconnell   comments     12 → 1200 +9900%  up 4w running         ▼ bartholomew-jones      PRs merged    36 → 15   -58%  down 4w running",
+		100: "▲ christopher-oconne… comments  12 → 1200 +9900%  ▼ bartholomew-jones   merged     36 → 15  -58%",
+		64:  "▲ christophe… comments  +9900%  ▼ bartholome… merged   -58%",
+	} {
+		if got := moverRows(t, w, 21, members)[1]; got != want {
+			t.Errorf("%d columns:\n got %q\nwant %q", w, got, want)
+		}
 	}
 }

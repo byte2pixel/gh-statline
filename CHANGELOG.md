@@ -34,6 +34,13 @@
   Before, the later parts of a bar came out too short: two approvals, one
   comment and two change requests could draw as 10, 4 and 7 cells. They now
   draw as 9, 5 and 9. The printed totals were right and are unchanged.
+- The Movers card on Trends no longer cuts its right-hand list on a narrow
+  terminal. At 64 columns a faller showed a name and a metric but no change,
+  and with logins of seven letters or more part of the change was missing at 80
+  columns too. Every mover now shows its whole change at any width from 52
+  columns: the card narrows its gaps, then drops the streak, writes `merged`
+  for `PRs merged`, ends long logins in `…` and last drops the two counts.
+  Fullscreen (`f`) has them all.
 - The header and the key hints beside a fullscreen card's title now shorten on
   a narrow terminal instead of being cut off. At 80 columns the header ended in
   `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,

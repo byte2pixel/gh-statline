@@ -2,6 +2,8 @@ package pages
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -300,17 +302,107 @@ func (trendMoversCard) headline(ctx trendCtx, _ int) string {
 	return ctx.th.HelpDesc.Render(fmt.Sprintf("last %dw vs prior %dw · risers and fallers", h, h))
 }
 
+// moverForm is what a list of movers shows. A card without the cells for one
+// form takes the next, so a number is left out rather than cut.
+type moverForm struct {
+	wide        bool // fixed columns with wider gaps, so a roomy card's rows line up
+	badge       bool // the streak
+	shortMetric bool // "merged" for "PRs merged"
+	counts      bool // prior → recent
+	minLogin    int  // a login may be cut to this many cells, never further
+}
+
+const wholeLogin = math.MaxInt
+
+// moverForms are longest first. The change is in every one: it is what the
+// card is for, and fullscreen has the rest.
+var moverForms = []moverForm{
+	{wide: true, badge: true, counts: true, minLogin: wholeLogin},
+	{badge: true, counts: true, minLogin: wholeLogin},
+	{counts: true, minLogin: wholeLogin},
+	{shortMetric: true, counts: true, minLogin: 10},
+	{shortMetric: true, minLogin: 1},
+}
+
+func (f moverForm) metric(m metrics.Mover) string {
+	if f.shortMetric {
+		return strings.TrimPrefix(m.Metric.String(), "PRs ")
+	}
+	return m.Metric.String()
+}
+
+func (f moverForm) streak(m metrics.Mover) string {
+	if s := m.StreakLabel(); f.badge && s != "" {
+		return "  " + s
+	}
+	return ""
+}
+
+// moverCols is a form and the cells each of its columns takes in one list.
+type moverCols struct {
+	moverForm
+	login, gap, label, prior, recent, change, badgeW int
+}
+
+// measure sizes the columns of a list by its longest entries.
+func (f moverForm) measure(movers []metrics.Mover) moverCols {
+	c := moverCols{moverForm: f, gap: 1}
+	if f.wide {
+		c = moverCols{moverForm: f, login: 6, gap: 2, label: 11, prior: 3, recent: 3, change: 5}
+	}
+	for _, m := range movers {
+		c.login = max(c.login, text.Width(m.Login))
+		c.label = max(c.label, text.Width(f.metric(m)))
+		c.prior = max(c.prior, digits(m.Prior))
+		c.recent = max(c.recent, digits(m.Recent))
+		c.change = max(c.change, text.Width(m.ChangeLabel()))
+		c.badgeW = max(c.badgeW, text.Width(f.streak(m)))
+	}
+	return c
+}
+
+// width is the cells the list's moverLines take without sparklines.
+func (c moverCols) width() int {
+	w := 2 + c.login + c.gap + c.label + 1 + c.change + c.badgeW
+	if c.counts {
+		w += c.prior + 3 + c.recent + 1
+	}
+	return w
+}
+
+// moverGap is the least space between the risers and the fallers.
+const moverGap = 2
+
+// fitMovers picks the longest form in which both lists fit w cells side by
+// side.
+func fitMovers(risers, fallers []metrics.Mover, w int) (left, right moverCols) {
+	for _, f := range moverForms {
+		left, right = f.measure(risers), f.measure(fallers)
+		if f.wide {
+			login := max(left.login, right.login)
+			left.login, right.login = login, login
+		}
+		over := left.width() + moverGap + right.width() - w
+		if over <= 0 {
+			break
+		}
+		// The longer logins give up their cells first.
+		room, shorter := left.login+right.login-over, min(left.login, right.login)
+		if longest := max(room/2, room-shorter, 1); longest >= f.minLogin {
+			left.login, right.login = min(left.login, longest), min(right.login, longest)
+			break
+		}
+	}
+	return left, right
+}
+
 // moverLine formats one mover; withSpark adds the member's weekly series
 // for the moved metric (fullscreen only).
-func moverLine(ctx trendCtx, m metrics.Mover, loginW int, withSpark bool) string {
+func moverLine(ctx trendCtx, m metrics.Mover, c moverCols, withSpark bool) string {
 	// The arrow says which way it went; the colour says whether that is good.
 	st := ctx.good()
 	if m.Rising() == m.Metric.MoreIsWorse() {
 		st = ctx.bad()
-	}
-	badge := ""
-	if s := m.StreakLabel(); s != "" {
-		badge = "  " + s
 	}
 	spark := ""
 	if withSpark {
@@ -324,13 +416,16 @@ func moverLine(ctx trendCtx, m metrics.Mover, loginW int, withSpark bool) string
 			spark = components.Sparkrow(vals, max, st, ctx.faint()) + "  "
 		}
 	}
+	counts := ""
+	if c.counts {
+		counts = ctx.value().Render(fmt.Sprintf("%*d → %-*d", c.prior, m.Prior, c.recent, m.Recent)) + " "
+	}
 	return st.Render(m.Arrow()) + " " +
-		ctx.value().Render(components.Pad(m.Login, loginW+2)) +
-		ctx.label().Render(components.Pad(m.Metric.String(), 12)) +
-		spark +
-		ctx.value().Render(fmt.Sprintf("%3d → %-3d", m.Prior, m.Recent)) +
-		" " + st.Render(fmt.Sprintf("%5s", m.ChangeLabel())) +
-		ctx.th.HelpDesc.Render(badge)
+		ctx.value().Render(components.Pad(m.Login, c.login)+strings.Repeat(" ", c.gap)) +
+		ctx.label().Render(components.Pad(c.metric(m), c.label)+" ") +
+		spark + counts +
+		st.Render(fmt.Sprintf("%*s", c.change, m.ChangeLabel())) +
+		ctx.th.HelpDesc.Render(c.streak(m))
 }
 
 // memberMetricSeries finds the weekly series behind a mover's metric.
@@ -355,24 +450,18 @@ func (trendMoversCard) body(ctx trendCtx, w, h int, full bool) string {
 	if len(risers)+len(fallers) == 0 {
 		return ctx.faint().Render("no significant movers (volume floors not met)")
 	}
-	loginW := 6
-	for _, m := range append(append([]metrics.Mover{}, risers...), fallers...) {
-		if len(m.Login) > loginW {
-			loginW = len(m.Login)
-		}
-	}
-
 	if full {
+		cols := moverForms[0].measure(slices.Concat(risers, fallers))
 		lines := []string{ctx.label().Render("▲ Risers")}
 		for _, m := range risers {
-			lines = append(lines, moverLine(ctx, m, loginW, true))
+			lines = append(lines, moverLine(ctx, m, cols, true))
 		}
 		if len(risers) == 0 {
 			lines = append(lines, ctx.faint().Render("none"))
 		}
 		lines = append(lines, "", ctx.label().Render("▼ Fallers"))
 		for _, m := range fallers {
-			lines = append(lines, moverLine(ctx, m, loginW, true))
+			lines = append(lines, moverLine(ctx, m, cols, true))
 		}
 		if len(fallers) == 0 {
 			lines = append(lines, ctx.faint().Render("none"))
@@ -382,26 +471,21 @@ func (trendMoversCard) body(ctx trendCtx, w, h int, full bool) string {
 		return strings.Join(lines, "\n")
 	}
 
-	// Grid: risers left, fallers right, side by side.
-	colW := w / 2
-	rows := max(len(risers), len(fallers))
-	if rows > h {
-		rows = h
-	}
-	lines := make([]string, 0, rows)
-	for i := 0; i < rows; i++ {
+	// Grid: risers left, fallers right, side by side. The fallers start at the
+	// middle unless one of the lists needs more than its half.
+	risers, fallers = risers[:min(len(risers), h)], fallers[:min(len(fallers), h)]
+	leftCols, rightCols := fitMovers(risers, fallers, w)
+	at := max(min(w/2, w-rightCols.width()), leftCols.width()+moverGap)
+	lines := make([]string, max(len(risers), len(fallers)))
+	for i := range lines {
 		left, right := "", ""
 		if i < len(risers) {
-			left = moverLine(ctx, risers[i], loginW, false)
+			left = moverLine(ctx, risers[i], leftCols, false)
 		}
 		if i < len(fallers) {
-			right = moverLine(ctx, fallers[i], loginW, false)
+			right = moverLine(ctx, fallers[i], rightCols, false)
 		}
-		pad := colW - lipgloss.Width(left)
-		if pad < 2 {
-			pad = 2
-		}
-		lines = append(lines, left+strings.Repeat(" ", pad)+right)
+		lines[i] = components.Pad(left, at) + right
 	}
 	return strings.Join(lines, "\n")
 }
