@@ -37,7 +37,8 @@ and commenting, across the repos your team actually works in.
   movers drop the top-3 cap. Weekly buckets are fixed regardless of the time
   window, and the series only reaches as far back as the cache honestly
   covers every repo in view.
-- **Person drill-down** — headline stats, daily activity sparkline, and a
+- **Person drill-down** — headline stats, an activity sparkline over the whole
+  window (a bar per day, or per few days where the days do not fit), and a
   per-repo breakdown for any teammate.
 - **Time windows** — cycle 7/14/30/90-day presets with `w`, or pick a custom
   date range with `r`.

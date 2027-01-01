@@ -62,6 +62,11 @@
   Numbers too long for two lines take three or more, with the
   abandoned count beside the PRs, and the repo table shows fewer rows to make
   room. A repository name too long for its column ends in `…`.
+- The activity chart on the person page now always covers the whole time window.
+  Before, it drew one bar per day and silently left out the oldest days that
+  did not fit: of 90 days, a terminal of 64 columns showed the newest 60 and
+  one of 80 columns the newest 76. Where the days do not fit, a bar now adds
+  up two or more of them, and the caption says so: `PRs + reviews per 2 days`.
 - The summary line of the sync status view (`S`) no longer runs off a narrow
   terminal. It takes 84 columns for a local-only team, so at 80 columns
   `local-only (no_sync)` read `local-only (no_s`. A summary too long for one

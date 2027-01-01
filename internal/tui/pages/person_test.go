@@ -95,6 +95,47 @@ func TestPersonSparklineWidth(t *testing.T) {
 	}
 }
 
+// Bug: the sparkline drew a cell per day and dropped the oldest days past its
+// width without saying so: of 90 days, a 64-column terminal showed the newest
+// 60. Where the days outnumber the cells a bar now adds up several, and the
+// caption says how many.
+func TestPersonActivityCoversTheWholeWindow(t *testing.T) {
+	// 91 calendar days is the 90-day preset, 366 a custom range.
+	for _, days := range []int{8, 31, 91, 366} {
+		for w := 64; w <= 160; w++ {
+			p := newTestPerson(w, 20, days)
+			oldest := make([]float64, days)
+			oldest[0] = 1
+			p.SetData("alice", personRow, personRepos(), oldest)
+			if view := plain(p.View()); !strings.Contains(view, "█") {
+				t.Errorf("%d days at %d columns: the oldest day is missing:\n%s", days, w, view)
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		w, days int
+		want    string
+	}{
+		{64, 31, "activity (PRs + reviews per day)"},
+		{64, 91, "activity (PRs + reviews per 2 days)"},
+		{80, 91, "activity (PRs + reviews per 2 days)"},
+		{94, 91, "activity (PRs + reviews per 2 days)"},
+		{95, 91, "activity (PRs + reviews per day)"}, // 91 cells and the margin of 4
+		{64, 366, "activity (PRs + reviews per 7 days)"},
+	} {
+		if view := plain(newTestPerson(tc.w, 20, tc.days).View()); !strings.Contains(view, tc.want) {
+			t.Errorf("%d days at %d columns: no caption %q:\n%s", tc.days, tc.w, tc.want, view)
+		}
+	}
+
+	// The newest bar is whole; the oldest holds the day left over.
+	bars, per := activityBars([]float64{1, 2, 3, 4, 5}, 3)
+	if want := []float64{1, 5, 9}; !slices.Equal(bars, want) || per != 2 {
+		t.Errorf("5 days in 3 cells: bars %v of %d days, want %v of 2", bars, per, want)
+	}
+}
+
 // The frame is exactly the height it was given: four header lines (the
 // name, the counts, the timings, the sparkline caption), the sparkline,
 // and a table that takes the rest. Under eleven rows the table's three-row
