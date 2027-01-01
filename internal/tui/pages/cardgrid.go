@@ -76,6 +76,9 @@ func (s styleCtx) markColor(slot int) color.Color {
 
 const maxCardOuterH = 14
 
+// fullMargin is how many cells wider than its body the fullscreen view is.
+const fullMargin = 2
+
 // fullHints is the fullscreen key hint, longest first. The copy key is the
 // first to be dropped because the help footer names it too.
 var fullHints = []string{
@@ -188,7 +191,7 @@ func (g *cardGrid[C]) refreshFull() {
 	h := max(g.height-2, 1) // title line + scroll indicator line
 	g.vp.SetWidth(g.width)
 	g.vp.SetHeight(h)
-	g.vp.SetContent(active.body(g.ctx(), g.width-2, h, true))
+	g.vp.SetContent(active.body(g.ctx(), g.width-fullMargin, h, true))
 }
 
 // scroll moves the fullscreen view; wired to the mouse wheel.

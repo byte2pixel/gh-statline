@@ -607,16 +607,17 @@ func fullMoverRows(w int, members []metrics.MemberTrend, pressed ...string) []st
 }
 
 // Bug: on a 64-column terminal one login of 20 letters cut every change in the
-// fullscreen list, so +200% read +200.
+// fullscreen list, so +200% read +200. A streak cut there left a lone "u".
 func TestFullscreenMoversNeverCutAChange(t *testing.T) {
 	const longest = "christopher-oconnell-of-platform-office" // 39 letters, GitHub's limit
-	change := regexp.MustCompile(`new|[+-]\d+%`)
+	// The change, then whole columns or nothing.
+	tail := regexp.MustCompile(`(new|[+-]\d+%)(?:  [·▁▂▃▄▅▆▇█]{12})?(?:  (?:up|down) \d+w running)?$`)
 	want := []string{"new", "+9900%", "+300%", "-90%", "-58%", "-50%"}
 	for _, login := range []string{"christopher-oconnell", longest} {
 		for w := 52; w <= 160; w++ {
 			for i, row := range fullMoverRows(w, longMovers(login)) {
-				if got := change.FindString(row); got != want[i] {
-					t.Errorf("%d columns: row %d shows the change %q, want %q: %q", w, i, got, want[i], row)
+				if got := tail.FindStringSubmatch(row); got == nil || got[1] != want[i] {
+					t.Errorf("%d columns: row %d does not end in %q and whole columns: %q", w, i, want[i], row)
 				}
 			}
 		}
@@ -629,9 +630,9 @@ func TestFullscreenMoversNeverCutAChange(t *testing.T) {
 		login string
 		want  string
 	}{
-		{80, "christopher-oconnell", "▲ christopher-oconnell   comments    ·····▁▁▁▄▇██    12 → 1200 +9900%  up 4w run"},
-		{70, "christopher-oconnell", "▲ christopher-oconnell  comments   ·····▁▁▁▄▇██    12 → 1200 +9900%  u"},
-		{64, "christopher-oconnell", "▲ christopher-oconnell  comments     12 → 1200 +9900%  ·····▁▁▁▄"},
+		{80, "christopher-oconnell", "▲ christopher-oconnell   comments    ·····▁▁▁▄▇██    12 → 1200 +9900%"},
+		{70, "christopher-oconnell", "▲ christopher-oconnell  comments   ·····▁▁▁▄▇██    12 → 1200 +9900%"},
+		{64, "christopher-oconnell", "▲ christopher-oconnell  comments     12 → 1200 +9900%"},
 		{64, longest, "▲ christopher-oconnell-of-platf… comments     12 → 1200 +9900%"},
 	} {
 		if got := fullMoverRows(tc.w, longMovers(tc.login))[1]; got != tc.want {
@@ -641,7 +642,22 @@ func TestFullscreenMoversNeverCutAChange(t *testing.T) {
 
 	// Panning right still reaches all of what runs past the edge.
 	nine := []string{"l", "l", "l", "l", "l", "l", "l", "l", "l"}
-	if got, want := fullMoverRows(64, longMovers(longest), nine...)[1], "ments     12 → 1200 +9900%  ·····▁▁▁▄▇██  up 4w running"; got != want {
+	if got, want := fullMoverRows(64, longMovers(longest), nine...)[1], "tf… comments     12 → 1200 +9900%  ·····▁▁▁▄▇██  up 4w running"; got != want {
 		t.Errorf("panned right:\n got %q\nwant %q", got, want)
+	}
+}
+
+// Bug: the sentence under the fullscreen list, which says how movers rank, was
+// cut at the edge below 117 columns.
+func TestFullscreenMoversWrapTheRankingRule(t *testing.T) {
+	d := bigTrendData(0)
+	d.Members = longMovers("christopher-oconnell")
+	for _, w := range []int{52, 64, 80, 120} {
+		tr := newTestTrends(w, 21, d)
+		tr.grid.openFull("movers")
+		const rule = "ranked by percent change, new activity first, with per-metric volume floors · one metric per member per direction"
+		if got := strings.Join(strings.Fields(plain(tr.View())), " "); !strings.Contains(got, rule) {
+			t.Errorf("%d columns: the ranking rule is cut:\n%s", w, plain(tr.View()))
+		}
 	}
 }

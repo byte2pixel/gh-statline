@@ -52,9 +52,10 @@
   Fullscreen (`f`) has them all.
 - Fullscreen Movers no longer cuts the change on a narrow terminal either. At
   64 columns one login of 20 letters made `+200%` read `+200` on every line.
-  The list now narrows its gaps, then moves the sparkline behind the change,
-  where `l` pans to it. Only a login too long even then ends in `…`: at 64
-  columns, one of more than about 30 letters.
+  The list now narrows its gaps, then moves the sparkline behind the change.
+  Only a login too long even then ends in `…`: at 64 columns, one of more than
+  about 30 letters. A sparkline or streak without room to show whole waits past
+  the edge, where `l` pans to it, and the ranking rule under the list wraps.
 - The header and the key hints beside a fullscreen card's title now shorten on
   a narrow terminal instead of being cut off. At 80 columns the header ended in
   `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,

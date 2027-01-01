@@ -352,7 +352,8 @@ type moverCols struct {
 	moverForm
 	login, gap, label, prior, recent, change, badgeW int
 
-	spark moverSpark
+	spark              moverSpark
+	sparkGap, badgeGap int // extra cells before a column behind the change
 }
 
 // measure sizes the columns of a list by its longest entries.
@@ -412,11 +413,12 @@ func fitMovers(risers, fallers []metrics.Mover, w int) (left, right moverCols) {
 // +200. So the gaps narrow first, then the sparkline moves behind the change,
 // and only a login too long even then is cut.
 func fitFullMovers(movers []metrics.Mover, weeks, w int) moverCols {
-	sparkW := weeks + 2
+	sparkW, edge := weeks+2, w+fullMargin
 	for _, f := range moverForms[:2] {
 		c := f.measure(movers)
 		c.spark = sparkBeforeCounts
-		if c.width()-c.badgeW+sparkW <= w {
+		if end := c.width() - c.badgeW + sparkW; end <= w {
+			c.badgeGap = gapPastEdge(end, c.badgeW, edge)
 			return c
 		}
 	}
@@ -424,7 +426,20 @@ func fitFullMovers(movers []metrics.Mover, weeks, w int) moverCols {
 	c.spark = sparkAfterChange
 	over := c.width() - c.badgeW - w
 	c.login = max(c.login-max(over, 0), 1)
+	end := c.width() - c.badgeW
+	c.sparkGap = gapPastEdge(end, sparkW, edge)
+	c.badgeGap = gapPastEdge(end+c.sparkGap+sparkW, c.badgeW, edge)
 	return c
+}
+
+// gapPastEdge is the extra space before a column that starts at a cell, its
+// own two blanks counted in width. A column the edge would cut starts past it
+// instead: panning shows it whole, and no stray letter is left behind.
+func gapPastEdge(start, width, edge int) int {
+	if start+width <= edge {
+		return 0
+	}
+	return max(edge-start-2, 0)
 }
 
 func moverLine(ctx trendCtx, m metrics.Mover, c moverCols) string {
@@ -454,14 +469,16 @@ func moverLine(ctx trendCtx, m metrics.Mover, c moverCols) string {
 	case sparkBeforeCounts:
 		before = spark + "  "
 	case sparkAfterChange:
-		after = "  " + spark
+		after = strings.Repeat(" ", c.sparkGap+2) + spark
+	}
+	if streak := c.streak(m); streak != "" {
+		after += strings.Repeat(" ", c.badgeGap) + ctx.th.HelpDesc.Render(streak)
 	}
 	return st.Render(m.Arrow()) + " " +
 		ctx.value().Render(components.Pad(m.Login, c.login)+strings.Repeat(" ", c.gap)) +
 		ctx.label().Render(components.Pad(c.metric(m), c.label)+" ") +
 		before + counts +
-		st.Render(fmt.Sprintf("%*s", c.change, m.ChangeLabel())) + after +
-		ctx.th.HelpDesc.Render(c.streak(m))
+		st.Render(fmt.Sprintf("%*s", c.change, m.ChangeLabel())) + after
 }
 
 // memberMetricSeries finds the weekly series behind a mover's metric.
@@ -502,7 +519,7 @@ func (trendMoversCard) body(ctx trendCtx, w, h int, full bool) string {
 		if len(fallers) == 0 {
 			lines = append(lines, ctx.faint().Render("none"))
 		}
-		lines = append(lines, "", ctx.faint().Render(
+		lines = append(lines, "", ctx.faint().Width(w).Render(
 			"ranked by percent change, new activity first, with per-metric volume floors · one metric per member per direction"))
 		return strings.Join(lines, "\n")
 	}
