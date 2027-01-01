@@ -338,10 +338,22 @@ func (f moverForm) streak(m metrics.Mover) string {
 	return ""
 }
 
+// moverSpark is where a line has the member's weekly series.
+type moverSpark int
+
+const (
+	noSpark moverSpark = iota
+	sparkBeforeCounts
+	sparkAfterChange
+)
+
 // moverCols is a form and the cells each of its columns takes in one list.
 type moverCols struct {
 	moverForm
 	login, gap, label, prior, recent, change, badgeW int
+
+	spark              moverSpark
+	sparkGap, badgeGap int // extra cells before a column behind the change
 }
 
 // measure sizes the columns of a list by its longest entries.
@@ -396,16 +408,48 @@ func fitMovers(risers, fallers []metrics.Mover, w int) (left, right moverCols) {
 	return left, right
 }
 
-// moverLine formats one mover; withSpark adds the member's weekly series
-// for the moved metric (fullscreen only).
-func moverLine(ctx trendCtx, m metrics.Mover, c moverCols, withSpark bool) string {
+// fitFullMovers sizes the fullscreen list, where a line may run past w cells
+// because the view pans. The change may not: cut at the edge, +200% reads
+// +200. So the gaps narrow first, then the sparkline moves behind the change,
+// and only a login too long even then is cut.
+func fitFullMovers(movers []metrics.Mover, weeks, w int) moverCols {
+	sparkW, edge := weeks+2, w+fullMargin
+	for _, f := range moverForms[:2] {
+		c := f.measure(movers)
+		c.spark = sparkBeforeCounts
+		if end := c.width() - c.badgeW + sparkW; end <= w {
+			c.badgeGap = gapPastEdge(end, c.badgeW, edge)
+			return c
+		}
+	}
+	c := moverForms[1].measure(movers)
+	c.spark = sparkAfterChange
+	over := c.width() - c.badgeW - w
+	c.login = max(c.login-max(over, 0), 1)
+	end := c.width() - c.badgeW
+	c.sparkGap = gapPastEdge(end, sparkW, edge)
+	c.badgeGap = gapPastEdge(end+c.sparkGap+sparkW, c.badgeW, edge)
+	return c
+}
+
+// gapPastEdge is the extra space before a column that starts at a cell, its
+// own two blanks counted in width. A column the edge would cut starts past it
+// instead: panning shows it whole, and no stray letter is left behind.
+func gapPastEdge(start, width, edge int) int {
+	if start+width <= edge {
+		return 0
+	}
+	return max(edge-start-2, 0)
+}
+
+func moverLine(ctx trendCtx, m metrics.Mover, c moverCols) string {
 	// The arrow says which way it went; the colour says whether that is good.
 	st := ctx.good()
 	if m.Rising() == m.Metric.MoreIsWorse() {
 		st = ctx.bad()
 	}
 	spark := ""
-	if withSpark {
+	if c.spark != noSpark {
 		if vals := memberMetricSeries(ctx, m); vals != nil {
 			var max float64
 			for _, v := range vals {
@@ -413,19 +457,28 @@ func moverLine(ctx trendCtx, m metrics.Mover, c moverCols, withSpark bool) strin
 					max = v
 				}
 			}
-			spark = components.Sparkrow(vals, max, st, ctx.faint()) + "  "
+			spark = components.Sparkrow(vals, max, st, ctx.faint())
 		}
 	}
 	counts := ""
 	if c.counts {
 		counts = ctx.value().Render(fmt.Sprintf("%*d → %-*d", c.prior, m.Prior, c.recent, m.Recent)) + " "
 	}
+	before, after := "", ""
+	switch c.spark {
+	case sparkBeforeCounts:
+		before = spark + "  "
+	case sparkAfterChange:
+		after = strings.Repeat(" ", c.sparkGap+2) + spark
+	}
+	if streak := c.streak(m); streak != "" {
+		after += strings.Repeat(" ", c.badgeGap) + ctx.th.HelpDesc.Render(streak)
+	}
 	return st.Render(m.Arrow()) + " " +
 		ctx.value().Render(components.Pad(m.Login, c.login)+strings.Repeat(" ", c.gap)) +
 		ctx.label().Render(components.Pad(c.metric(m), c.label)+" ") +
-		spark + counts +
-		st.Render(fmt.Sprintf("%*s", c.change, m.ChangeLabel())) +
-		ctx.th.HelpDesc.Render(c.streak(m))
+		before + counts +
+		st.Render(fmt.Sprintf("%*s", c.change, m.ChangeLabel())) + after
 }
 
 // memberMetricSeries finds the weekly series behind a mover's metric.
@@ -451,22 +504,22 @@ func (trendMoversCard) body(ctx trendCtx, w, h int, full bool) string {
 		return ctx.faint().Render("no significant movers (volume floors not met)")
 	}
 	if full {
-		cols := moverForms[0].measure(slices.Concat(risers, fallers))
+		cols := fitFullMovers(slices.Concat(risers, fallers), len(ctx.d.Weeks), w)
 		lines := []string{ctx.label().Render("▲ Risers")}
 		for _, m := range risers {
-			lines = append(lines, moverLine(ctx, m, cols, true))
+			lines = append(lines, moverLine(ctx, m, cols))
 		}
 		if len(risers) == 0 {
 			lines = append(lines, ctx.faint().Render("none"))
 		}
 		lines = append(lines, "", ctx.label().Render("▼ Fallers"))
 		for _, m := range fallers {
-			lines = append(lines, moverLine(ctx, m, cols, true))
+			lines = append(lines, moverLine(ctx, m, cols))
 		}
 		if len(fallers) == 0 {
 			lines = append(lines, ctx.faint().Render("none"))
 		}
-		lines = append(lines, "", ctx.faint().Render(
+		lines = append(lines, "", ctx.faint().Width(w).Render(
 			"ranked by percent change, new activity first, with per-metric volume floors · one metric per member per direction"))
 		return strings.Join(lines, "\n")
 	}
@@ -480,10 +533,10 @@ func (trendMoversCard) body(ctx trendCtx, w, h int, full bool) string {
 	for i := range lines {
 		left, right := "", ""
 		if i < len(risers) {
-			left = moverLine(ctx, risers[i], leftCols, false)
+			left = moverLine(ctx, risers[i], leftCols)
 		}
 		if i < len(fallers) {
-			right = moverLine(ctx, fallers[i], rightCols, false)
+			right = moverLine(ctx, fallers[i], rightCols)
 		}
 		lines[i] = components.Pad(left, at) + right
 	}
