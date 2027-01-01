@@ -29,6 +29,7 @@ type SyncStatus struct {
 	rep     doctor.Report
 	hasData bool
 
+	summary       []string // the headline, in as many lines as the width needs
 	vp            viewport.Model
 	width, height int
 }
@@ -96,8 +97,11 @@ func (s *SyncStatus) rebuild() {
 	if s.width <= 0 || !s.hasData {
 		return
 	}
+	// Behind the margin, and between facts only: cut at the edge, the line
+	// would lose what stands last, such as that the team never syncs.
+	s.summary = wrapParts(s.width-1, doctor.SummarySep, s.rep.SummaryParts()...)
 	s.vp.SetWidth(s.width)
-	s.vp.SetHeight(max(s.height-2, 1)) // summary line + blank
+	s.vp.SetHeight(max(s.height-len(s.summary)-1, 1)) // summary + blank
 	s.vp.SetContent(s.body())
 }
 
@@ -250,6 +254,9 @@ func (s *SyncStatus) View() string {
 	if !s.hasData {
 		return ""
 	}
-	summary := s.theme.Header.Render(" " + s.rep.Summary())
-	return lipgloss.JoinVertical(lipgloss.Left, summary, "", s.vp.View())
+	lines := make([]string, 0, len(s.summary)+2)
+	for _, l := range s.summary {
+		lines = append(lines, s.theme.Header.Render(" "+l))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, append(lines, "", s.vp.View())...)
 }

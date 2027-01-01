@@ -63,6 +63,10 @@
   is now whole. Numbers too long for two lines take three or more, with the
   abandoned count beside the PRs, and the repo table shows fewer rows to make
   room. A repository name too long for its column ends in `…`.
+- The summary line of the sync status view (`S`) no longer runs off a narrow
+  terminal. It takes 84 columns for a local-only team, so at 80 columns
+  `local-only (no_sync)` read `local-only (no_s`. A summary too long for one
+  line now continues on the next.
 - The header and the key hints beside a fullscreen card's title now shorten on
   a narrow terminal instead of being cut off. At 80 columns the header ended in
   `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,

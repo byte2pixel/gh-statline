@@ -129,6 +129,40 @@ func TestSyncStatusLinesFitTheWidth(t *testing.T) {
 	}
 }
 
+// Bug: the summary of a local-only team takes 84 columns with its margin, so
+// an 80-column terminal cut its end. It now breaks between facts, and the
+// lines it adds come out of the list, not off the bottom of the screen.
+func TestSyncStatusSummaryIsWholeAtEveryWidth(t *testing.T) {
+	localOnly := syncReport(t)
+	localOnly.Failing, localOnly.NeverSynced, localOnly.NoSync = 0, 0, true
+	everything := syncReport(t)
+	everything.Failing, everything.NeverSynced, everything.Unclassified = 12, 10, 1240
+	everything.Covers, everything.NoSync = "", true
+
+	const height = 24
+	th := theme.New(true)
+	for name, rep := range map[string]doctor.Report{"local only": localOnly, "everything": everything} {
+		for w := 41; w <= 160; w++ {
+			p := NewSyncStatus(&th, keys.Default())
+			p.SetSize(w, height)
+			p.SetData(rep)
+			view := plain(p.View())
+			if gotW, gotH := lipgloss.Size(view); gotW > w || gotH != height {
+				t.Errorf("%s: the page is %d×%d, want %d×%d", name, gotW, gotH, w, height)
+			}
+			summary, _, _ := strings.Cut(view, "REPO")
+			for _, want := range rep.SummaryParts() {
+				if !strings.Contains(summary, want) {
+					t.Errorf("%s at %d columns: no %q in\n%s", name, w, want, summary)
+				}
+			}
+			if got := strings.TrimSpace(summary); w > text.Width(rep.Summary()) && got != rep.Summary() {
+				t.Errorf("%s at %d columns: summary = %q, want the one line %q", name, w, got, rep.Summary())
+			}
+		}
+	}
+}
+
 // A wide repo name must not shear the columns to its right.
 func TestCellFitIsExactInDisplayCells(t *testing.T) {
 	for _, tc := range []struct{ in string }{
