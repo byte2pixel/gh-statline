@@ -173,9 +173,16 @@ func Load(store *db.Store, team config.Team, teamID int64, now time.Time) (Repor
 
 // Summary is the headline line above the table, shared by the page and the
 // CLI so the two can't describe the same cache differently.
-func (r Report) Summary() string {
+func (r Report) Summary() string { return strings.Join(r.SummaryParts(), SummarySep) }
+
+// SummarySep stands between the facts of a summary.
+const SummarySep = " · "
+
+// SummaryParts are the facts Summary joins, for a page too narrow to hold
+// them on one line.
+func (r Report) SummaryParts() []string {
 	if len(r.Rows) == 0 {
-		return "no repos configured for this team"
+		return []string{"no repos configured for this team"}
 	}
 	parts := []string{plural(len(r.Rows), "repo")}
 	if r.Failing > 0 {
@@ -198,7 +205,7 @@ func (r Report) Summary() string {
 	if r.NoSync {
 		parts = append(parts, "local-only (no_sync)")
 	}
-	return strings.Join(parts, " · ")
+	return parts
 }
 
 // age renders how long ago ts was, in the same duration vocabulary as the
