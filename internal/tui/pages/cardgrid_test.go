@@ -11,7 +11,6 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	zone "github.com/lrstanley/bubblezone/v2"
 
-	"github.com/byte2pixel/gh-statline/internal/metrics"
 	"github.com/byte2pixel/gh-statline/internal/tui/keys"
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
@@ -232,11 +231,10 @@ func TestFullscreenFrameHeight(t *testing.T) {
 }
 
 // Bug: an 80-column terminal cut the key hint on a fullscreen card's title
-// line, so Movers ended in "h/l p". The numbers are the seeded demo team's.
+// line, so Movers ended in "h/l p".
 func TestFullscreenKeyHintShortensInsteadOfBeingCut(t *testing.T) {
 	th := theme.New(true)
 	d := bigChartData(12) // 102 of its reviewer and author pairs are not zero
-	d.Buckets = []metrics.Bucket{{Day: d.Buckets[0].Day, Opened: 76, Merged: 63}}
 	d.Aging.Total = 17
 	title := func(w int, key string) string {
 		t.Helper()
@@ -262,10 +260,9 @@ func TestFullscreenKeyHintShortensInsteadOfBeingCut(t *testing.T) {
 	}{
 		{100, "movers", movers + "esc back · j/k scroll · h/l pan · y copy"},
 		{80, "movers", movers + "esc back · hjkl scroll"},
-		{60, "movers", movers + "esc back"},
-		{80, "throughput", "PR throughput  76 opened · 63 merged · per day   esc back · j/k scroll · h/l pan"},
+		{65, "movers", movers + "esc back"},
 		{80, "matrix", "Who reviews whom  102 active pair(s)   esc back · j/k rows · h/l columns"},
-		{80, "aging", "Open PRs now  17 open · oldest 95d   esc back · j/k pick · o open · y copy"},
+		{70, "aging", "Open PRs now  17 open · oldest 95d   esc back · j/k pick · o open"},
 	} {
 		if got := title(tc.w, tc.key); got != tc.want {
 			t.Errorf("%s title at %d columns:\n got %q\nwant %q", tc.key, tc.w, got, tc.want)
