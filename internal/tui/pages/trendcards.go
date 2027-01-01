@@ -9,6 +9,7 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 
 	"github.com/byte2pixel/gh-statline/internal/metrics"
+	"github.com/byte2pixel/gh-statline/internal/text"
 	"github.com/byte2pixel/gh-statline/internal/tui/components"
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
@@ -63,7 +64,7 @@ func trendDelta(m metrics.Metric) func(th *theme.Theme, curr, prev int, hasPrev 
 func weekHeadline(ctx trendCtx, w int, latest, delta string, deltaStyle lipgloss.Style) string {
 	latest = lipgloss.NewStyle().Bold(true).Foreground(ctx.th.Primary).Render(latest)
 	delta = " " + deltaStyle.Render(delta)
-	return fitHeadline(w, latest+" this wk"+delta, latest+delta, latest)
+	return text.Fit(w, latest+" this wk"+delta, latest+delta, latest)
 }
 
 // latestWoW is the headline of a count series.

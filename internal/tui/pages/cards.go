@@ -83,7 +83,7 @@ func (throughputCard) headline(ctx renderCtx, w int) string {
 	opened := fmt.Sprintf("%d opened", o)
 	both := fmt.Sprintf("%s · %d merged", opened, m)
 	per := "per " + bucketLabel(ctx.d.BucketDur)
-	return fitHeadline(w, both+" · "+per, both, opened, per)
+	return text.Fit(w, both+" · "+per, both, opened, per)
 }
 
 // bucketLabel names a throughput bucket duration for chart labels.
@@ -190,7 +190,7 @@ func (outcomesCard) headline(ctx renderCtx, w int) string {
 	for _, r := range ctx.d.Rows {
 		total += r.ReviewsGiven
 	}
-	return fitHeadline(w, fmt.Sprintf("%d reviews", total), strconv.Itoa(total))
+	return text.Fit(w, fmt.Sprintf("%d reviews", total), strconv.Itoa(total))
 }
 
 func (o outcomesCard) reviewers(ctx renderCtx) []metrics.Row {
@@ -263,7 +263,7 @@ func (cycleCard) headline(ctx renderCtx, w int) string {
 			// Never the value alone: the Cycle p50 tile above holds the
 			// median of the whole window, a different number.
 			v := metrics.FmtDur(p.Median)
-			return fitHeadline(w, "latest wk p50 "+v, "latest wk "+v, "wk "+v)
+			return text.Fit(w, "latest wk p50 "+v, "latest wk "+v, "wk "+v)
 		}
 	}
 	return "no merges in window"
@@ -335,7 +335,7 @@ func (matrixCard) headline(ctx renderCtx, w int) string {
 			}
 		}
 	}
-	return fitHeadline(w, fmt.Sprintf("%d active pair(s)", pairs), fmt.Sprintf("%d pair(s)", pairs))
+	return text.Fit(w, fmt.Sprintf("%d active pair(s)", pairs), fmt.Sprintf("%d pair(s)", pairs))
 }
 
 func (m matrixCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -478,7 +478,7 @@ func (ttfrCard) headline(ctx renderCtx, w int) string {
 	}
 	within := (d.Counts[0] + d.Counts[1] + d.Counts[2]) * 100 / total
 	day := fmt.Sprintf("%d%% within a day", within)
-	return fitHeadline(w, fmt.Sprintf("%s · n=%d", day, total), day, fmt.Sprintf("%d%% in 1d", within))
+	return text.Fit(w, fmt.Sprintf("%s · n=%d", day, total), day, fmt.Sprintf("%d%% in 1d", within))
 }
 
 func (t ttfrCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -507,7 +507,7 @@ func (sizeCard) headline(ctx renderCtx, w int) string {
 			best, n = d.Labels[i], c
 		}
 	}
-	return fitHeadline(w, fmt.Sprintf("mostly %s · n=%d", best, d.Total()), "mostly "+best)
+	return text.Fit(w, fmt.Sprintf("mostly %s · n=%d", best, d.Total()), "mostly "+best)
 }
 
 func (s sizeCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -566,7 +566,7 @@ func (commentsCard) headline(ctx renderCtx, w int) string {
 		g += row.CommentsGiven
 		r += row.CommentsRecv
 	}
-	return fitHeadline(w, fmt.Sprintf("%d given · %d received", g, r), fmt.Sprintf("%d given", g))
+	return text.Fit(w, fmt.Sprintf("%d given · %d received", g, r), fmt.Sprintf("%d given", g))
 }
 
 func (cc commentsCard) active(ctx renderCtx) []metrics.Row {
@@ -643,7 +643,7 @@ func (agingCard) headline(ctx renderCtx, w int) string {
 		oldest = a.Stalest[0].AgeDays
 	}
 	open := fmt.Sprintf("%d open", a.Total)
-	return fitHeadline(w, fmt.Sprintf("%s · oldest %dd", open, oldest), open, strconv.Itoa(a.Total))
+	return text.Fit(w, fmt.Sprintf("%s · oldest %dd", open, oldest), open, strconv.Itoa(a.Total))
 }
 
 func (ac agingCard) body(ctx renderCtx, w, h int, full bool) string {
@@ -697,7 +697,7 @@ func (punchCard) headline(ctx renderCtx, w int) string {
 		return "0 events" // no hours on screen for "local time" to explain
 	}
 	events := fmt.Sprintf("%d events", ctx.d.Punch.Total)
-	return fitHeadline(w, events+" · local time", events, strconv.Itoa(ctx.d.Punch.Total))
+	return text.Fit(w, events+" · local time", events, strconv.Itoa(ctx.d.Punch.Total))
 }
 
 var punchDays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}

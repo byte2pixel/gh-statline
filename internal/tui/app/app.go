@@ -1365,12 +1365,34 @@ func (m Model) View() tea.View {
 func (m Model) headerLine() string {
 	title := m.theme.Title.Render("Statline")
 	tabs := "  " + m.nav.renderTabs(&m.theme, m.z)
-	meta := "  ·  " + text.Sanitize(m.deps.Team.Name)
-	if scope := m.scopeLabel(); scope != "" {
-		meta += "  ·  " + scope
-	}
-	meta += "  ·  " + m.window.Label + "  ·  sort " + m.teamStats.SortLabel()
+	meta := m.headerMeta(m.width - lipgloss.Width(title) - lipgloss.Width(tabs))
 	return lipgloss.JoinHorizontal(lipgloss.Center, title, tabs, m.theme.Header.Render(meta))
+}
+
+// headerMeta says in w cells what the numbers cover and how they are sorted.
+// Short of room it gives up the wide gaps, then the sort, which the team table
+// marks on the column itself, then the end of a name: the team's before the
+// repo filter's, because the filter and the window change what the numbers
+// mean.
+func (m Model) headerMeta(w int) string {
+	parts := []string{text.Sanitize(m.deps.Team.Name)}
+	if scope := m.scopeLabel(); scope != "" {
+		parts = append(parts, scope)
+	}
+	names := len(parts)
+	parts = append(parts, m.window.Label)
+	line := func(gap string, parts []string) string { return gap + strings.Join(parts, gap) }
+
+	sorted := append(slices.Clone(parts), "sort "+m.teamStats.SortLabel())
+	if s := text.Fit(w, line("  ·  ", sorted), line(" · ", sorted), line(" · ", parts)); s != "" {
+		return s
+	}
+	for i, name := range parts[:names] {
+		if over := text.Width(line(" · ", parts)) - w; over > 0 {
+			parts[i] = text.Truncate(name, max(text.Width(name)-over, 1))
+		}
+	}
+	return text.Truncate(line(" · ", parts), w)
 }
 
 // firstError returns the app-level error or, failing that, the first live

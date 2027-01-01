@@ -22,6 +22,12 @@
   card showed `22` for 226 events. A headline too long for its card now drops
   whole words. Where not even the shortest wording fits, the card shows its
   title alone; fullscreen (`f`) always has the whole headline.
+- The header and the key hints beside a fullscreen card's title now shorten on
+  a narrow terminal instead of being cut off. At 80 columns the header ended in
+  `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,
+  then drops the sort (the team table still marks that column), then cuts a
+  long team or repository name with `…`. The hints drop `y copy` first, which
+  the help line below also names.
 - The open-PR card now shows open pull requests of any age. Before, one left
   untouched since before the backfill horizon (120 days by default) never
   reached the cache, so the oldest could be missing. Every sync now also
