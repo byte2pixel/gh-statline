@@ -149,6 +149,8 @@
   say so after the first. Before, one `esc` closed them, and so could an answer
   the terminal sends at start, if it paused after its first character. `ctrl+c`
   still closes them at once.
+- The manual form of first-run setup and `gh statline init` now says `esc quit`
+  for an account without organizations, where `esc` quits. It said `esc back`.
 
 ## v0.5.0 (2026-11-01)
 
