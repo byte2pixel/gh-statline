@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -167,6 +168,114 @@ func TestPersonNamesDismissedReviews(t *testing.T) {
 		p.SetData("liam", row, personRepos(), activity(30))
 		if got := strings.TrimRight(strings.Split(plain(p.View()), "\n")[1], " "); got != want {
 			t.Errorf("%d columns:\n got %q\nwant %q", w, got, want)
+		}
+	}
+}
+
+// liamRow is the demo member whose numbers a 64-column terminal cut; busyRow
+// has counts that cut on an 80-column one too.
+var (
+	liamRow = metrics.Row{
+		Login: "liam", PRsOpened: 4, PRsMerged: 4, ReviewsGiven: 6, Approved: 4, ChangesReq: 2,
+		CommentsGiven: 13, CommentsRecv: 28,
+		CycleTimeP50: 1356 * time.Minute, TTFRP50: 149 * time.Hour, ApprMergeP50: 2 * time.Hour,
+	}
+	busyRow = metrics.Row{
+		Login: "busy", PRsOpened: 1234, PRsMerged: 1100,
+		ReviewsGiven: 456, Approved: 300, Commented: 100, ChangesReq: 50, Dismissed: 6,
+		CommentsGiven: 1234, CommentsRecv: 2345,
+		CycleTimeP50: 2952 * time.Hour, TTFRP50: 149 * time.Hour, ApprMergeP50: 35 * time.Hour,
+		PRsClosed: 134, // of 1234 resolved: 11%
+	}
+)
+
+// Bug: on a 64-column terminal the edge cut the stat lines and the repo table,
+// so 28 comments received read 2 and the Comments column was gone. From 40
+// columns up every number is whole, and what gives way is words and rows.
+func TestPersonNeverCutsANumber(t *testing.T) {
+	repos := []metrics.RepoBreakdown{
+		{Repo: "christopher-oconnell/statline-web", PRsOpened: 1111, PRsMerged: 2222, ReviewsGiven: 3333, CommentsGiven: 44444},
+	}
+	for _, tc := range []struct {
+		row   metrics.Row
+		parts []string
+	}{
+		{liamRow, []string{
+			"4 merged", "reviews 6 (4✓ 0💬 2±)", "comments 13 given / 28 rec",
+			"cycle 22.6h", "first review 6.2d", "appr→merge 2.0h", "abandoned 0 (0%)",
+		}},
+		{busyRow, []string{
+			"1100 merged", "reviews 456 (300✓ 100💬 50± 6 dism)", "comments 1234 given / 2345 rec",
+			"cycle 123.0d", "first review 6.2d", "appr→merge 35.0h", "abandoned 134 (11%)",
+		}},
+	} {
+		for w := 40; w <= 160; w++ {
+			p := newTestPerson(w, 20, 30)
+			p.SetData(tc.row.Login, tc.row, repos, activity(30))
+			view := plain(p.View())
+			if got := lipgloss.Width(view); got > w {
+				t.Errorf("%s at %d columns: the page is %d wide", tc.row.Login, w, got)
+			}
+			for _, want := range append(tc.parts, "Comments") {
+				if !strings.Contains(view, want) {
+					t.Errorf("%s at %d columns: no %q:\n%s", tc.row.Login, w, want, view)
+				}
+			}
+			if !regexp.MustCompile(`chr\S*(…|web) +1111 +2222 +3333 +44444`).MatchString(view) {
+				t.Errorf("%s at %d columns: the repo row lost a count:\n%s", tc.row.Login, w, view)
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		w    int
+		row  metrics.Row
+		want []string
+	}{
+		{72, liamRow, []string{
+			"PRs 4 · 4 merged   reviews 6 (4✓ 0💬 2±)   comments 13 given / 28 recv",
+			"cycle 22.6h · first review 6.2d · appr→merge 2.0h   abandoned 0 (0%)",
+		}},
+		{64, liamRow, []string{
+			"PRs 4 opened · 4 merged   abandoned 0 (0%)",
+			"reviews 6 (4✓ 0💬 2±)   comments 13 given / 28 received",
+			"cycle 22.6h · first review 6.2d · appr→merge 2.0h",
+		}},
+		{64, busyRow, []string{
+			"PRs 1234 opened · 1100 merged   abandoned 134 (11%)",
+			"reviews 456 (300✓ 100💬 50± 6 dism)",
+			"comments 1234 given / 2345 received",
+			"cycle 123.0d · first review 6.2d · appr→merge 35.0h",
+		}},
+	} {
+		p := newTestPerson(tc.w, 20, 30)
+		p.SetRow(tc.row)
+		got := strings.Split(plain(p.View()), "\n")[1 : 1+len(tc.want)]
+		for i := range got {
+			got[i] = strings.TrimRight(got[i], " ")
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s at %d columns:\n got %q\nwant %q", tc.row.Login, tc.w, got, tc.want)
+		}
+	}
+}
+
+// A stat line more takes its row from the repo table, and under that from the
+// sparkline, so the page still fills the height it was given: one row over
+// pushes the key help off the screen. The app replaces the headline alone when
+// a reload lands, and that may add the line.
+func TestPersonFrameFitsHeightWithMoreStatLines(t *testing.T) {
+	for _, h := range []int{11, 12, 13, 14, 20, 40} {
+		p := newTestPerson(64, h, 30)
+		for _, row := range []metrics.Row{liamRow, busyRow, liamRow} {
+			p.SetRow(row)
+			view := plain(p.View())
+			if got := lipgloss.Height(view); got != h {
+				t.Errorf("%s at height %d: frame is %d rows:\n%s", row.Login, h, got, view)
+			}
+			if !strings.Contains(view, "acme/api") {
+				t.Errorf("%s at height %d: no repo in view:\n%s", row.Login, h, view)
+			}
 		}
 	}
 }
