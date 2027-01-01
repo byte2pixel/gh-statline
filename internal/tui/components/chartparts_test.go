@@ -108,46 +108,62 @@ func TestBarRowWidthIsIndependentOfValue(t *testing.T) {
 	}
 }
 
+// stacked renders a stacked bar of vals and returns its characters.
+func stacked(vals []float64, max float64, barW int, total string) string {
+	mark, txt := probeStyles()
+	segs := make([]Seg, len(vals))
+	for i, v := range vals {
+		segs[i] = Seg{Value: v, Style: mark}
+	}
+	return plain(StackedRow("rosa", 5, segs, max, barW, total, txt, txt))
+}
+
+// Bug: each segment was scaled to the cells the ones before it had left, so
+// two approvals, one comment and two change requests drew as 10, 4 and 7
+// cells. The readings are the demo team's review counts, whose top reviewer
+// has 11.
+func TestStackedRowDrawsEqualPartsAtEqualLength(t *testing.T) {
+	cases := []struct {
+		name  string
+		vals  []float64
+		max   float64
+		barW  int
+		total string
+		want  string // the bar and the cells left of it
+	}{
+		{"equal parts around a smaller one", []float64{2, 1, 2}, 11, 53, "5",
+			"█████████ █████ █████████" + strings.Repeat(" ", 28)},
+		{"equal parts side by side", []float64{5, 1, 1}, 11, 8, "7", "███ █ █ "},
+		{"parts that fill the bar", []float64{3, 6, 2}, 11, 8, "11", "██ ███ █"},
+		{"halves that would both round up", []float64{3, 3}, 6, 10, "6", "████ ████ "},
+		{"small parts that need a whole cell", []float64{5, 1, 1}, 7, 5, "7", "█ █ █"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got, want := stacked(c.vals, c.max, c.barW, c.total), "rosa  "+c.want+" "+c.total; got != want {
+				t.Errorf("%v of %v in %d cells:\n got %q\nwant %q", c.vals, c.max, c.barW, got, want)
+			}
+		})
+	}
+}
+
 // The spacer rule: nonzero segments are separated by one cell so adjacent
 // colors stay readable, and a zero segment contributes neither a block nor a
 // spacer — an empty bucket must not widen the bar.
 func TestStackedRowSpacerRule(t *testing.T) {
-	mark, faint := probeStyles()
-	segs := func(vals ...float64) []Seg {
-		out := make([]Seg, len(vals))
-		for i, v := range vals {
-			out[i] = Seg{Value: v, Style: mark}
-		}
-		return out
-	}
-
-	twoNonzero := plain(StackedRow("bob", 5, segs(3, 3), 6, 10, "9", faint, faint))
-	want := "bob  " + " " + "█████" + " " + "███" + "  " + "9"
-	if twoNonzero != want {
-		t.Errorf("two segments = %q, want %q", twoNonzero, want)
-	}
-
-	withZero := plain(StackedRow("bob", 5, segs(3, 0, 3), 6, 10, "9", faint, faint))
-	if withZero != twoNonzero {
-		t.Errorf("a zero segment changed the bar:\n got %q\nwant %q", withZero, twoNonzero)
+	if got, want := stacked([]float64{4, 0, 2}, 11, 8, "6"), "rosa  ███ █    6"; got != want {
+		t.Errorf("an empty middle bucket = %q, want %q", got, want)
 	}
 }
 
-// Segments scale against the width still unspent, so a saturated bar stops
-// at barW instead of running into the printed total.
+// A bar never runs into the printed total, whatever its segments add up to,
+// and a bar without the cells for every segment and its spacer drops the
+// last ones.
 func TestStackedRowClampsToBarWidth(t *testing.T) {
-	mark, faint := probeStyles()
-	const barW = 6
-	full := []Seg{{Value: 10, Style: mark}, {Value: 10, Style: mark}}
-	got := plain(StackedRow("x", 2, full, 10, barW, "20", faint, faint))
-	if want := "x " + " " + strings.Repeat("█", barW) + " " + "20"; got != want {
-		t.Errorf("saturated bar = %q, want %q", got, want)
+	if got, want := stacked([]float64{10, 10}, 10, 6, "20"), "rosa  ██ ██  20"; got != want {
+		t.Errorf("segments beyond the scale = %q, want %q", got, want)
 	}
-
-	// A spacer that would reach barW ends the bar rather than overrunning it.
-	tight := []Seg{{Value: 2, Style: mark}, {Value: 2, Style: mark}}
-	got = plain(StackedRow("x", 2, tight, 4, 2, "4", faint, faint))
-	if want := "x " + " " + "█" + " " + " " + "4"; got != want {
+	if got, want := stacked([]float64{2, 2}, 4, 2, "4"), "rosa  █  4"; got != want {
 		t.Errorf("bar with no room for a second segment = %q, want %q", got, want)
 	}
 }

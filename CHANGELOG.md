@@ -30,6 +30,10 @@
   throughput keeps its newest days; before, it lost them. Counts of four digits
   in "Who reviews whom" are whole at any width, in fullscreen too, and
   fullscreen Cycle time no longer loses the end of `28.6h (12 merged)`.
+- Review outcomes now draws equal counts in a reviewer's bar at equal length.
+  Before, the later parts of a bar came out too short: two approvals, one
+  comment and two change requests could draw as 10, 4 and 7 cells. They now
+  draw as 9, 5 and 9. The printed totals were right and are unchanged.
 - The header and the key hints beside a fullscreen card's title now shorten on
   a narrow terminal instead of being cut off. At 80 columns the header ended in
   `sort Merg` and fullscreen Movers in `h/l p`. The header narrows its gaps,
