@@ -6,7 +6,6 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/NimbleMarkets/ntcharts/v2 v2.12.0
 	github.com/charmbracelet/harmonica v0.2.0
 	github.com/charmbracelet/ultraviolet v0.0.0-20261229074204-f495e02b24d4
 	github.com/charmbracelet/x/ansi v0.12.3

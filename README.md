@@ -342,7 +342,6 @@ it after UI changes.
 Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) v2,
 [Lip Gloss](https://github.com/charmbracelet/lipgloss),
 [Bubbles](https://github.com/charmbracelet/bubbles),
-[ntcharts](https://github.com/NimbleMarkets/ntcharts),
 [BubbleZone](https://github.com/lrstanley/bubblezone),
 [Harmonica](https://github.com/charmbracelet/harmonica),
 [go-gh](https://github.com/cli/go-gh), and
