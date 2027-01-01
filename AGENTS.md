@@ -318,7 +318,7 @@ agreeing.
    needs one).
 2. `tui/pages`: a type implementing `app.Page` (`tui/app/page.go`). It keeps
    its numbers whole from `minWidth` (64 columns) up; on a narrower terminal
-   the app shows a message in its place.
+   the app shows a message in its place and sends it no keys.
 3. A tab: a `tabDef` in `newRouter` (`router.go`) and its key in `keys.go`,
    including `FullHelp`. Not a tab: `router.enter`/`back`, and `litTab` if it
    is a drill-down.

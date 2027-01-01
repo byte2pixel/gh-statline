@@ -598,7 +598,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// The active page gets first refusal (grid navigation, fullscreen
 		// toggling); unclaimed keys fall through to the global keymap.
-		if m.page().HandleKey(msg) {
+		if m.pageShown() && m.page().HandleKey(msg) {
 			return m, nil
 		}
 		return m.handleKey(msg)
@@ -610,7 +610,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleClick(msg)
 
 	case tea.MouseWheelMsg:
-		if m.overlay != overlayNone {
+		if m.overlay != overlayNone || !m.pageShown() {
 			return m, nil
 		}
 		delta := 3
@@ -916,6 +916,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.exportCurrent()
 	case key.Matches(msg, m.keys.Open):
 		return m.openSelected()
+	}
+	if !m.pageShown() {
+		return m, nil
 	}
 	return m.updatePage(msg)
 }
@@ -1367,10 +1370,15 @@ func (m Model) View() tea.View {
 // -100 still reads as a number.
 const minWidth = 64
 
+// pageShown reports whether the terminal is wide enough for the active page.
+// A page that is not shown gets no keys either: they would type into a search
+// or change the sort unseen.
+func (m Model) pageShown() bool { return m.width >= minWidth }
+
 // pageView is the active page or, on a terminal under minWidth, a message in
 // its place. An open overlay covers either.
 func (m Model) pageView() string {
-	if m.width >= minWidth {
+	if m.pageShown() {
 		return m.page().View()
 	}
 	msg := fmt.Sprintf("terminal too narrow (need ≥ %d columns)\nresize to see this page", minWidth)

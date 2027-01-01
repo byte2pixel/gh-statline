@@ -53,3 +53,43 @@ func TestNarrowTerminalShowsAMessageInsteadOfThePage(t *testing.T) {
 		t.Errorf("the open team switcher is gone at 63 columns:\n%s", f)
 	}
 }
+
+// Bug: the page behind the message still took the keys, so q went into a
+// member search nobody could see and l changed the saved sort.
+func TestPageBehindTheNarrowMessageGetsNoKeys(t *testing.T) {
+	press := func(m Model, keys string) Model {
+		for _, k := range keys {
+			model, _ := m.Update(tea.KeyPressMsg{Code: k, Text: string(k)})
+			m = model.(Model)
+		}
+		return m
+	}
+	resize := func(m Model, w int) Model {
+		model, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		return model.(Model)
+	}
+
+	m := resize(teamWithRows(t, testDeps(t)), 63)
+	sort, login := m.teamStats.SortLabel(), m.teamStats.SelectedLogin()
+	model, _ := m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	m = press(model.(Model), "j")
+	if got := m.teamStats.SelectedLogin(); got != login {
+		t.Errorf("selected %q after the wheel and j at 63 columns, want %q", got, login)
+	}
+	m = press(m, "/l-")
+	if got := m.teamStats.SortLabel(); got != sort {
+		t.Errorf("sort = %q after l and - at 63 columns, want %q", got, sort)
+	}
+	if !press(m, "q").quitting {
+		t.Error("/ then q at 63 columns did not quit")
+	}
+
+	// A search already being typed waits for the page to come back.
+	m = resize(press(resize(m, 64), "/b"), 63)
+	if !press(m, "q").quitting {
+		t.Error("q did not quit after the terminal shrank during a search")
+	}
+	if m = press(resize(m, 64), "o"); m.teamStats.Query() != "bo" {
+		t.Errorf("query = %q once the page is back, want bo", m.teamStats.Query())
+	}
+}
