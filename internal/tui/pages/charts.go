@@ -121,8 +121,8 @@ func (c *Charts) matrixFull() bool { return c.grid.full == "matrix" }
 func (c *Charts) matrixGeom() (rows, cols, visRows, visCols int) {
 	mx := c.data.Matrix
 	labelW := memberLabelW(rowsFromLogins(mx.Logins))
-	visCols = (c.grid.width - labelW - 1) / 4 // cellW
-	visRows = c.grid.height - 3               // title + header + indicator
+	visCols = (c.grid.width - labelW - 1) / matrixCellW(mx)
+	visRows = c.grid.height - 3 // title + header + indicator
 	visRows = max(visRows, 1)
 	visCols = max(visCols, 1)
 	return len(mx.Logins), len(mx.Authors), visRows, visCols

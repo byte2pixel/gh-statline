@@ -31,6 +31,19 @@ type card[C any] interface {
 	export(ctx C) (headers []string, rows [][]string)
 }
 
+// shortTitled is a card with a second title, for a box too narrow for its
+// own. Fullscreen and exports keep the full one.
+type shortTitled interface{ shortTitle() string }
+
+// boxTitle is a card's title in w cells.
+func boxTitle[C any](cd card[C], w int) string {
+	title := cd.title()
+	if s, ok := cd.(shortTitled); ok && text.Width(title) > w {
+		title = s.shortTitle()
+	}
+	return text.Truncate(title, w)
+}
+
 // styleCtx is the style vocabulary every card shares; each page embeds it
 // in its render context. Labels and values wear text tokens, marks wear
 // series color.
@@ -358,7 +371,6 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 		border = g.th.Accent
 		titleStyle = lipgloss.NewStyle().Bold(true).Foreground(g.th.Accent)
 	}
-	title := titleStyle.Render(cd.title())
 	// MaxWidth/MaxHeight guard against wrapping: a wrapped title or legend
 	// line would make the card taller than budgeted and clip the footer.
 	guard := lipgloss.NewStyle().MaxWidth(innerW)
@@ -369,10 +381,11 @@ func (g *cardGrid[C]) renderCard(ctx C, i, innerW, innerH int, z *zone.Manager) 
 	if innerH > 0 {
 		body = cd.body(ctx, innerW, innerH, false)
 	}
-	headW := innerW
+	name, headW := boxTitle(cd, innerW), innerW
 	if body == "" && innerH > 0 {
-		headW *= contentH // an empty card's heading wraps, see below
+		name, headW = cd.title(), innerW*contentH // an empty card's heading wraps, see below
 	}
+	title := titleStyle.Render(name)
 	head := g.head(" "+cd.headline(ctx, headW-lipgloss.Width(title)-1), false)
 	var content string
 	switch {

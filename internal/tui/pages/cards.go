@@ -2,6 +2,7 @@ package pages
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,16 +26,35 @@ type renderCtx struct {
 	agingSel int
 }
 
-func (ctx renderCtx) legend(parts ...string) string {
-	var b strings.Builder
-	for i := 0; i+1 < len(parts); i += 2 {
-		if i > 0 {
-			b.WriteString("  ")
+// legend names the series in slots, in the first of wordings that fits w
+// cells. It answers "" when none does, and the card draws no legend line.
+func (ctx renderCtx) legend(w int, slots []int, wordings ...[]string) string {
+	var forms []string
+	for _, names := range wordings {
+		marks := make([]string, len(slots))
+		for i, slot := range slots {
+			marks[i] = ctx.mark(slot).Render("█") + " " + ctx.th.HelpDesc.Render(names[i])
 		}
-		idx, _ := strconv.Atoi(parts[i])
-		b.WriteString(ctx.mark(idx).Render("█") + " " + ctx.th.HelpDesc.Render(parts[i+1]))
+		forms = append(forms, strings.Join(marks, "  "), strings.Join(marks, " "))
 	}
-	return b.String()
+	return text.Fit(w, forms...)
+}
+
+// digits is how many cells a count prints in.
+func digits(n int) int { return len(strconv.Itoa(n)) }
+
+// barWidths shares the w cells of a bar row between its label and its bar,
+// beside two gaps and a column of valueW cells that holds the widest value.
+// A narrow card gives up the spare cells of that column first, then the end
+// of the label, then the bar, and never a value.
+func barWidths(w, label, widest, valueW int) (labelW, barW int) {
+	const minLabel, minBar = 6, 5
+	room := w - 2 - max(widest, valueW)
+	if room < label+minBar {
+		room = max(w-2-widest, 0)
+	}
+	labelW = min(label, max(room-minBar, minLabel), room)
+	return labelW, max(room-labelW, 0)
 }
 
 // memberLabelW sizes the login column for member-keyed bar cards.
@@ -100,8 +120,8 @@ func bucketLabel(d time.Duration) string {
 	}
 }
 
-func (t throughputCard) series(ctx renderCtx) (opened, merged []float64, max float64) {
-	for _, b := range ctx.d.Buckets {
+func (t throughputCard) series(ctx renderCtx, bs []metrics.Bucket) (opened, merged []float64, max float64) {
+	for _, b := range bs {
 		opened = append(opened, float64(b.Opened)*ctx.grow)
 		merged = append(merged, float64(b.Merged)*ctx.grow)
 		if f := float64(b.Opened); f > max {
@@ -114,8 +134,7 @@ func (t throughputCard) series(ctx renderCtx) (opened, merged []float64, max flo
 	return opened, merged, max
 }
 
-func (t throughputCard) axis(ctx renderCtx, w int) string {
-	bs := ctx.d.Buckets
+func (t throughputCard) axis(ctx renderCtx, bs []metrics.Bucket, w int) string {
 	if len(bs) < 2 {
 		return ""
 	}
@@ -129,18 +148,22 @@ func (t throughputCard) axis(ctx renderCtx, w int) string {
 }
 
 func (t throughputCard) body(ctx renderCtx, w, h int, full bool) string {
-	opened, merged, max := t.series(ctx)
-	legend := ctx.legend("0", "opened", "1", "merged")
+	bs := ctx.d.Buckets
+	if !full && len(bs) > w {
+		bs = bs[len(bs)-max(w, 0):] // the newest, as Cycle time keeps its newest weeks
+	}
+	opened, merged, peak := t.series(ctx, bs)
+	legend := ctx.legend(w, []int{0, 1}, []string{"opened", "merged"})
 	if !full {
-		sparkO := components.Sparkrow(opened, max, ctx.mark(0), ctx.faint())
-		sparkM := components.Sparkrow(merged, max, ctx.mark(1), ctx.faint())
+		sparkO := components.Sparkrow(opened, peak, ctx.mark(0), ctx.faint())
+		sparkM := components.Sparkrow(merged, peak, ctx.mark(1), ctx.faint())
 		// Shortest previews keep the sparklines and shed chrome first.
 		var lines []string
 		switch {
-		case h >= 4:
-			lines = []string{legend, sparkO, sparkM, t.axis(ctx, len(opened))}
-		case h == 3:
-			lines = []string{sparkO, sparkM, t.axis(ctx, len(opened))}
+		case h >= 4 && legend != "":
+			lines = []string{legend, sparkO, sparkM, t.axis(ctx, bs, len(opened))}
+		case h >= 3:
+			lines = []string{sparkO, sparkM, t.axis(ctx, bs, len(opened))}
 		case h == 2:
 			lines = []string{sparkO, sparkM}
 		default:
@@ -152,12 +175,12 @@ func (t throughputCard) body(ctx renderCtx, w, h int, full bool) string {
 	if colH < 3 {
 		colH = 3
 	}
-	maxLbl := ctx.th.HelpDesc.Render(fmt.Sprintf("max %d/%s", int(max), bucketLabel(ctx.d.BucketDur)))
+	maxLbl := ctx.th.HelpDesc.Render(fmt.Sprintf("max %d/%s", int(peak), bucketLabel(ctx.d.BucketDur)))
 	colsW := w - 2
 	var lines []string
 	lines = append(lines, legend+"   "+maxLbl)
-	lines = append(lines, components.ColumnChart(opened, max, colsW, colH, ctx.mark(0), ctx.faint())...)
-	lines = append(lines, components.ColumnChart(merged, max, colsW, colH, ctx.mark(1), ctx.faint())...)
+	lines = append(lines, components.ColumnChart(opened, peak, colsW, colH, ctx.mark(0), ctx.faint())...)
+	lines = append(lines, components.ColumnChart(merged, peak, colsW, colH, ctx.mark(1), ctx.faint())...)
 	axisW := len(opened)
 	if len(opened) > 0 && colsW/len(opened) >= 2 {
 		per := colsW / len(opened)
@@ -166,7 +189,7 @@ func (t throughputCard) body(ctx renderCtx, w, h int, full bool) string {
 		}
 		axisW = len(opened) * per
 	}
-	lines = append(lines, t.axis(ctx, axisW))
+	lines = append(lines, t.axis(ctx, bs, axisW))
 	return clip(lines, h)
 }
 
@@ -210,19 +233,18 @@ func (o outcomesCard) body(ctx renderCtx, w, h int, full bool) string {
 		return "" // the headline already counts no reviews
 	}
 	var lines []string
-	if full || h >= 3 { // tiny previews spend every line on reviewers
-		lines = append(lines, ctx.legend("1", "approved", "0", "commented", "2", "changes"))
+	legend := ctx.legend(w, []int{1, 0, 2},
+		[]string{"approved", "commented", "changes"},
+		[]string{"appr", "cmnt", "chgrq"}) // as the team table heads them
+	if legend != "" && (full || h >= 3) { // tiny previews spend every line on reviewers
+		lines = append(lines, legend)
 	}
-	labelW := memberLabelW(rs)
-	max := float64(rs[0].ReviewsGiven)
-	valueW := 3
+	most := rs[0].ReviewsGiven
+	valueW, widest := 3, digits(most)
 	if full {
-		valueW = 14
+		valueW, widest = 14, 14
 	}
-	barW := w - labelW - valueW - 2
-	if barW < 5 {
-		barW = 5
-	}
+	labelW, barW := barWidths(w, memberLabelW(rs), widest, valueW)
 	for _, r := range rs {
 		if !full && len(lines) >= h {
 			break
@@ -236,7 +258,7 @@ func (o outcomesCard) body(ctx renderCtx, w, h int, full bool) string {
 				{Value: float64(r.Approved) * ctx.grow, Style: ctx.mark(1)},
 				{Value: float64(r.Commented) * ctx.grow, Style: ctx.mark(0)},
 				{Value: float64(r.ChangesReq) * ctx.grow, Style: ctx.mark(2)},
-			}, max, barW, display, ctx.label(), ctx.value()))
+			}, float64(most), barW, display, ctx.label(), ctx.value()))
 	}
 	return finish(lines, h, full)
 }
@@ -270,24 +292,19 @@ func (cycleCard) headline(ctx renderCtx, w int) string {
 }
 
 func (c cycleCard) body(ctx renderCtx, w, h int, full bool) string {
-	var max float64
+	var longest time.Duration
+	valueW, widest := 6, 0
 	for _, p := range ctx.d.Trend {
-		if f := p.Median.Seconds(); f > max {
-			max = f
-		}
+		longest = max(longest, p.Median)
+		widest = max(widest, text.Width(metrics.FmtDur(p.Median)))
 	}
-	if max == 0 {
+	if longest == 0 {
 		return "" // the headline already says there were no merges
 	}
-	labelW := 5 // "01/02"
-	valueW := 6
 	if full {
-		valueW = 14
+		valueW, widest = 14, 14
 	}
-	barW := w - labelW - valueW - 2
-	if barW < 5 {
-		barW = 5
-	}
+	labelW, barW := barWidths(w, len("01/02"), widest, valueW)
 	var lines []string
 	trend := ctx.d.Trend
 	if !full && len(trend) > h {
@@ -305,7 +322,7 @@ func (c cycleCard) body(ctx renderCtx, w, h int, full bool) string {
 			display = fmt.Sprintf("%s (%d merged)", metrics.FmtDur(p.Median), p.Merged)
 		}
 		lines = append(lines, components.BarRow(p.WeekStart.Format("01/02"), labelW,
-			p.Median.Seconds()*ctx.grow, max, barW, display, ctx.mark(1), ctx.label(), ctx.value()))
+			p.Median.Seconds()*ctx.grow, longest.Seconds(), barW, display, ctx.mark(1), ctx.label(), ctx.value()))
 	}
 	return finish(lines, h, full)
 }
@@ -338,6 +355,18 @@ func (matrixCard) headline(ctx renderCtx, w int) string {
 	return text.Fit(w, fmt.Sprintf("%d active pair(s)", pairs), fmt.Sprintf("%d pair(s)", pairs))
 }
 
+// matrixCellW is the width of a matrix column with its gap. Matrix.Max leaves
+// the "(others)" column out, so it cannot size the cells.
+func matrixCellW(mx metrics.Matrix) int {
+	most := 0
+	for _, row := range mx.Counts {
+		for _, n := range row {
+			most = max(most, n)
+		}
+	}
+	return max(digits(most), 3) + 1
+}
+
 func (m matrixCard) body(ctx renderCtx, w, h int, full bool) string {
 	mx := ctx.d.Matrix
 	if len(mx.Logins) == 0 {
@@ -347,7 +376,7 @@ func (m matrixCard) body(ctx renderCtx, w, h int, full bool) string {
 	if full {
 		labelW = memberLabelW(rowsFromLogins(mx.Logins))
 	}
-	cellW := 4
+	cellW := matrixCellW(mx)
 	cols := len(mx.Authors)
 	if !full { // fullscreen renders every column; the viewport pans h/l
 		maxCols := (w - labelW - 1) / cellW
@@ -371,18 +400,18 @@ func (m matrixCard) body(ctx renderCtx, w, h int, full bool) string {
 		line := ctx.label().Render(components.Pad(shortLogin(mx.Logins[r], labelW), labelW))
 		for a := 0; a < cols; a++ {
 			if r == a {
-				line += " " + ctx.faint().Render(components.Pad("  ·", cellW-1))
+				line += " " + ctx.faint().Render(fmt.Sprintf("%*s", cellW-1, "·"))
 				continue
 			}
 			n := mx.Counts[r][a]
-			cell := components.Pad(fmt.Sprintf("%3d", n), cellW-1)
-			line += " " + heatStyle(ctx.th, n, mx.Max).Render(cell)
+			line += " " + heatStyle(ctx.th, n, mx.Max).Render(fmt.Sprintf("%*d", cellW-1, n))
 		}
 		lines = append(lines, line)
 	}
 	if cols < len(mx.Authors) && len(lines) < h {
+		more := fmt.Sprintf("… %d more", len(mx.Authors)-cols)
 		lines = append(lines, ctx.th.HelpDesc.Render(
-			fmt.Sprintf("… %d more author column(s) in fullscreen", len(mx.Authors)-cols)))
+			text.Fit(w, more+" author column(s) in fullscreen", more+" in fullscreen", more)))
 	}
 	return finish(lines, h, full)
 }
@@ -396,7 +425,7 @@ func (m matrixCard) pinnedGrid(ctx renderCtx, rowOff, colOff, visRows, visCols i
 		return nil
 	}
 	labelW := memberLabelW(rowsFromLogins(mx.Logins))
-	cellW := 4
+	cellW := matrixCellW(mx)
 	endCol := min(colOff+visCols, len(mx.Authors))
 	endRow := min(rowOff+visRows, len(mx.Logins))
 
@@ -414,11 +443,11 @@ func (m matrixCard) pinnedGrid(ctx renderCtx, rowOff, colOff, visRows, visCols i
 		line := ctx.label().Render(components.Pad(shortLogin(mx.Logins[r], labelW), labelW))
 		for a := colOff; a < endCol; a++ {
 			if r == a {
-				line += " " + ctx.faint().Render(components.Pad("  ·", cellW-1))
+				line += " " + ctx.faint().Render(fmt.Sprintf("%*s", cellW-1, "·"))
 				continue
 			}
 			n := mx.Counts[r][a]
-			line += " " + heatStyle(ctx.th, n, mx.Max).Render(components.Pad(fmt.Sprintf("%3d", n), cellW-1))
+			line += " " + heatStyle(ctx.th, n, mx.Max).Render(fmt.Sprintf("%*d", cellW-1, n))
 		}
 		lines = append(lines, line)
 	}
@@ -470,6 +499,8 @@ type ttfrCard struct{}
 func (ttfrCard) key() string   { return "ttfr" }
 func (ttfrCard) title() string { return "First review after" }
 
+func (ttfrCard) shortTitle() string { return "First review" }
+
 func (ttfrCard) headline(ctx renderCtx, w int) string {
 	d := ctx.d.TTFR
 	total := d.Total()
@@ -519,27 +550,21 @@ func (sizeCard) export(ctx renderCtx) ([]string, [][]string) {
 }
 
 func distBars(ctx renderCtx, d metrics.Dist, w, h int, mark lipgloss.Style, full bool) string {
-	max := 0.0
+	most := 0
 	for _, c := range d.Counts {
-		if f := float64(c); f > max {
-			max = f
-		}
+		most = max(most, c)
 	}
-	if max == 0 {
+	if most == 0 {
 		return "" // the headline of each card drawn here already says so
 	}
-	labelW := 4
-	barW := w - labelW - 5
-	if barW < 5 {
-		barW = 5
-	}
+	labelW, barW := barWidths(w, 4, digits(most), 3)
 	var lines []string
 	for i, label := range d.Labels {
 		if !full && len(lines) >= h {
 			break
 		}
 		lines = append(lines, components.BarRow(label, labelW,
-			float64(d.Counts[i])*ctx.grow, max, barW, strconv.Itoa(d.Counts[i]),
+			float64(d.Counts[i])*ctx.grow, float64(most), barW, strconv.Itoa(d.Counts[i]),
 			mark, ctx.label(), ctx.value()))
 	}
 	return finish(lines, h, full)
@@ -588,31 +613,23 @@ func (cc commentsCard) body(ctx renderCtx, w, h int, full bool) string {
 		return "" // the headline already counts none either way
 	}
 	var lines []string
-	if full || h >= 4 { // below that the legend would crowd out every member
-		lines = append(lines, ctx.legend("0", "given", "3", "received"))
+	legend := ctx.legend(w, []int{0, 3}, []string{"given", "received"}, []string{"given", "recv"})
+	if legend != "" && (full || h >= 4) { // below that the legend would crowd out every member
+		lines = append(lines, legend)
 	}
-	labelW := memberLabelW(rs)
-	max := 0.0
+	most := 0
 	for _, r := range rs {
-		if f := float64(r.CommentsGiven); f > max {
-			max = f
-		}
-		if f := float64(r.CommentsRecv); f > max {
-			max = f
-		}
+		most = max(most, r.CommentsGiven, r.CommentsRecv)
 	}
-	barW := w - labelW - 5
-	if barW < 5 {
-		barW = 5
-	}
+	labelW, barW := barWidths(w, memberLabelW(rs), digits(most), 3)
 	for _, r := range rs {
 		if !full && len(lines)+2 > h {
 			break
 		}
 		lines = append(lines,
-			components.BarRow(r.Login, labelW, float64(r.CommentsGiven)*ctx.grow, max, barW,
+			components.BarRow(r.Login, labelW, float64(r.CommentsGiven)*ctx.grow, float64(most), barW,
 				strconv.Itoa(r.CommentsGiven), ctx.mark(0), ctx.label(), ctx.value()),
-			components.BarRow("", labelW, float64(r.CommentsRecv)*ctx.grow, max, barW,
+			components.BarRow("", labelW, float64(r.CommentsRecv)*ctx.grow, float64(most), barW,
 				strconv.Itoa(r.CommentsRecv), ctx.mark(3), ctx.label(), ctx.value()))
 	}
 	return finish(lines, h, full)
@@ -661,20 +678,34 @@ func (ac agingCard) body(ctx renderCtx, w, h int, full bool) string {
 		if !full && len(lines) >= h {
 			break
 		}
-		// The title is written by whoever opened the PR: sanitize before it
-		// reaches the terminal, and truncate by display cells, not bytes.
-		entry := text.Sanitize(fmt.Sprintf("%dd %s#%d %s", s.AgeDays, s.Repo, s.Number, s.Title))
 		switch {
 		case !full:
-			lines = append(lines, ctx.th.HelpDesc.Render(text.Truncate(entry, w)))
+			lines = append(lines, ctx.th.HelpDesc.Render(staleLine(s, w)))
 		case i == ctx.agingSel:
 			// Fullscreen carries a cursor so o can open any of the five.
-			lines = append(lines, ctx.th.Selected.Render(text.Truncate("▸ "+entry, w)))
+			lines = append(lines, ctx.th.Selected.Render("▸ "+staleLine(s, w-2)))
 		default:
-			lines = append(lines, ctx.th.HelpDesc.Render(text.Truncate("  "+entry, w)))
+			lines = append(lines, ctx.th.HelpDesc.Render("  "+staleLine(s, w-2)))
 		}
 	}
 	return finish(lines, h, full)
+}
+
+// staleLine is one open PR in w cells. The title gives way first, then the
+// repo's owner, then its name; the age and the PR number stay whole. The
+// title is written by whoever opened the PR: sanitize before it reaches the
+// terminal, and truncate by display cells, not bytes.
+func staleLine(s metrics.StalePR, w int) string {
+	age, number := fmt.Sprintf("%dd ", s.AgeDays), fmt.Sprintf("#%d", s.Number)
+	repo, room := text.Sanitize(s.Repo), max(w-len(age)-len(number), 0)
+	if text.Width(repo) > room {
+		repo = text.Truncate(repo[strings.LastIndex(repo, "/")+1:], room)
+	}
+	line := age + repo + number
+	if left := w - text.Width(line) - 1; left > 1 { // one cell would hold only the …
+		line += " " + text.Truncate(text.Sanitize(s.Title), left)
+	}
+	return line
 }
 
 func (agingCard) export(ctx renderCtx) ([]string, [][]string) {
@@ -692,6 +723,8 @@ type punchCard struct{}
 func (punchCard) key() string   { return "punch" }
 func (punchCard) title() string { return "Activity punch card" }
 
+func (punchCard) shortTitle() string { return "Punch card" }
+
 func (punchCard) headline(ctx renderCtx, w int) string {
 	if ctx.d.Punch.Total == 0 {
 		return "0 events" // no hours on screen for "local time" to explain
@@ -702,75 +735,80 @@ func (punchCard) headline(ctx renderCtx, w int) string {
 
 var punchDays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 
+const punchLabelW = 3 // "Mon", "All"
+
+// punchGrid is the punch card added up into columns of hoursPer hours, each
+// cellW cells wide with its gap.
+type punchGrid struct {
+	hoursPer, cellW int
+	days            [7][]int
+	all             []int // the seven days together
+	peak            int   // the largest count in days
+}
+
+// layPunch picks the finest columns that show every count whole in w cells:
+// hourly, 2-hour, then 4-hour. Where those do not fit, the cells close up
+// before more hours share a column, and a day is never cut short.
+func layPunch(pc metrics.Punch, w int, withAll bool) punchGrid {
+	var g punchGrid
+	for _, hoursPer := range []int{1, 2, 4, 6, 8, 12, 24} {
+		cols := 24 / hoursPer
+		g = punchGrid{hoursPer: hoursPer, all: make([]int, cols)}
+		for d := range g.days {
+			g.days[d] = make([]int, cols)
+			for hh, n := range pc.Counts[d] {
+				g.days[d][hh/hoursPer] += n
+				g.all[hh/hoursPer] += n
+			}
+			g.peak = max(g.peak, slices.Max(g.days[d]))
+		}
+		widest := digits(g.peak)
+		if withAll {
+			widest = digits(slices.Max(g.all))
+		}
+		g.cellW = max(widest, 3) + 1
+		if hoursPer >= 4 && punchLabelW+cols*g.cellW > w {
+			g.cellW = max(widest, 2) + 1 // the hours above them take two
+		}
+		if punchLabelW+cols*g.cellW <= w {
+			break
+		}
+	}
+	return g
+}
+
 func (p punchCard) body(ctx renderCtx, w, h int, full bool) string {
 	pc := ctx.d.Punch
 	if pc.Total == 0 {
 		return "" // the headline already counts no events
 	}
-	// Finest column granularity the width allows: hourly, 2-hour, then
-	// 4-hour buckets (label column 4 + cols×cellW 4).
-	hoursPer := 4
-	switch {
-	case w >= 24*4+5:
-		hoursPer = 1
-	case w >= 12*4+5:
-		hoursPer = 2
-	}
-	cols := 24 / hoursPer
-	cellW := 4
+	// A preview too short for all 7 days leads with an aggregate row so the
+	// daily shape is still readable, then as many days as fit.
+	withAll := !full && h < 8
+	g := layPunch(pc, w, withAll)
 
-	head := "    "
-	for cIdx := 0; cIdx < cols; cIdx++ {
-		head += components.Pad(fmt.Sprintf("%d", cIdx*hoursPer), cellW)
+	head := strings.Repeat(" ", punchLabelW+1)
+	for hh := 0; hh < 24; hh += g.hoursPer {
+		head += components.Pad(strconv.Itoa(hh), g.cellW)
 	}
 	lines := []string{ctx.th.HelpDesc.Render(strings.TrimRight(head, " "))}
 
-	// Bucket max for the chosen granularity.
-	max := 0
-	sums := make([][]int, 7)
-	for d := 0; d < 7; d++ {
-		sums[d] = make([]int, cols)
-		for hh := 0; hh < 24; hh++ {
-			sums[d][hh/hoursPer] += pc.Counts[d][hh]
-		}
-		for _, v := range sums[d] {
-			if v > max {
-				max = v
+	row := func(label string, counts []int, scale int) string {
+		line := ctx.th.HelpDesc.Render(label)
+		for _, n := range counts {
+			c := "·"
+			if n > 0 {
+				c = strconv.Itoa(n)
 			}
+			line += " " + heatStyle(ctx.th, n, scale).Render(fmt.Sprintf("%*s", g.cellW-1, c))
 		}
+		return line
 	}
-	cell := func(n, scale int) string {
-		c := "  ·"
-		if n > 0 {
-			c = components.Pad(fmt.Sprintf("%3d", n), cellW-1)
-		}
-		return heatStyle(ctx.th, n, scale).Render(c) + " "
-	}
-	// A preview too short for all 7 days leads with an aggregate row so the
-	// daily shape is still readable, then as many days as fit.
-	if !full && h < 8 {
-		all := make([]int, cols)
-		allMax := 0
-		for d := 0; d < 7; d++ {
-			for cIdx, v := range sums[d] {
-				all[cIdx] += v
-				if all[cIdx] > allMax {
-					allMax = all[cIdx]
-				}
-			}
-		}
-		line := ctx.th.HelpDesc.Render("All") + " "
-		for cIdx := 0; cIdx < cols; cIdx++ {
-			line += cell(all[cIdx], allMax)
-		}
-		lines = append(lines, strings.TrimRight(line, " "))
+	if withAll {
+		lines = append(lines, row("All", g.all, slices.Max(g.all)))
 	}
 	for d := 0; d < 7 && (full || len(lines) < h); d++ {
-		line := ctx.th.HelpDesc.Render(punchDays[d]) + " "
-		for cIdx := 0; cIdx < cols; cIdx++ {
-			line += cell(sums[d][cIdx], max)
-		}
-		lines = append(lines, strings.TrimRight(line, " "))
+		lines = append(lines, row(punchDays[d], g.days[d], g.peak))
 	}
 	return finish(lines, h, full)
 }

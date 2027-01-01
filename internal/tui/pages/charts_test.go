@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -338,20 +339,26 @@ func TestPunchCardGranularitySteps(t *testing.T) {
 	}
 }
 
-// TestMatrixThreeDigitCells is the regression for gh issue #23: 3-digit
+// TestMatrixCellsShowWholeCounts is the regression for gh issue #23: 3-digit
 // review counts must render whole, like the punch card, not clip to " 1…".
-func TestMatrixThreeDigitCells(t *testing.T) {
+// Four digits clipped to "12…" the same way; "(others)" reaches them first,
+// and Max leaves that column out.
+func TestMatrixCellsShowWholeCounts(t *testing.T) {
 	th := theme.New(true)
 	d := bigChartData(4)
 	d.Matrix.Counts[0][1] = 123
 	d.Matrix.Counts[1][0] = 999
 	d.Matrix.Max = 999
+	d.Matrix.Authors = append(slices.Clone(d.Matrix.Logins), "(others)")
+	for i, n := range []int{1204, 0, 7, 31} {
+		d.Matrix.Counts[i] = append(d.Matrix.Counts[i], n)
+	}
 	ctx := renderCtx{styleCtx: styleCtx{&th}, d: &d, grow: 1}
 
 	grid := plain(matrixCard{}.body(ctx, 80, 20, false))
 	full := plain(strings.Join(matrixCard{}.pinnedGrid(ctx, 0, 0, 10, 10), "\n"))
 	for name, view := range map[string]string{"grid": grid, "fullscreen": full} {
-		for _, want := range []string{"123", "999"} {
+		for _, want := range []string{"123", "999", "1204"} {
 			if !strings.Contains(view, want) {
 				t.Errorf("%s: count %s missing or clipped:\n%s", name, want, view)
 			}
@@ -611,4 +618,179 @@ func TestEmptyCardMessageShowsOnce(t *testing.T) {
 // press builds the key message the app hands a page for a typed key.
 func press(k string) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: rune(k[0]), Text: k}
+}
+
+// demoCharts is the last 30 days of the seeded demo team, as read off
+// seed/testdata/charts-30d.golden.md: its busiest reviewers and commenters,
+// every throughput day, every punch-card hour and its oldest open PR.
+func demoCharts() metrics.Dashboard {
+	d := bigChartData(4)
+	day := time.Date(2026, 8, 7, 0, 0, 0, 0, time.UTC)
+	opened := []int{4, 0, 0, 2, 1, 2, 3, 1, 1, 1, 3, 1, 1, 4, 5, 1, 0, 1, 3, 1, 11, 7, 3, 0, 1, 1, 1, 10, 2, 2, 0}
+	merged := []int{5, 4, 0, 2, 1, 1, 2, 5, 0, 1, 0, 1, 1, 4, 3, 2, 1, 1, 2, 1, 5, 6, 6, 3, 0, 0, 0, 2, 4, 1, 0}
+	d.Buckets = nil
+	for i := range opened {
+		d.Buckets = append(d.Buckets, metrics.Bucket{Day: day.AddDate(0, 0, i), Opened: opened[i], Merged: merged[i]})
+	}
+	d.Rows = []metrics.Row{
+		{Login: "aiko", ReviewsGiven: 11, Approved: 3, Commented: 6, ChangesReq: 2, CommentsGiven: 27, CommentsRecv: 12},
+		{Login: "bianca", ReviewsGiven: 7, Approved: 5, Commented: 2, CommentsGiven: 22, CommentsRecv: 11},
+		{Login: "alberto", ReviewsGiven: 5, Approved: 4, Commented: 1, CommentsGiven: 15, CommentsRecv: 12},
+	}
+	d.TTFR.Counts = []int{12, 15, 20, 11, 12}
+	d.Punch = metrics.Punch{Max: 11, Total: 234, Counts: [7][24]int{
+		{0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 3, 2, 4, 1, 1, 1, 3, 1, 0, 0, 0, 0, 0, 0},
+		{1, 0, 1, 0, 0, 1, 0, 2, 1, 3, 0, 2, 1, 2, 2, 0, 0, 0, 0, 0, 1, 0, 1, 0},
+		{0, 2, 1, 0, 1, 0, 0, 0, 0, 1, 2, 1, 2, 2, 1, 0, 2, 0, 0, 0, 2, 0, 0, 1},
+		{1, 0, 0, 1, 0, 0, 0, 1, 0, 5, 4, 2, 11, 6, 8, 3, 1, 1, 1, 2, 2, 1, 0, 0},
+		{2, 7, 0, 2, 1, 1, 1, 2, 5, 5, 6, 3, 8, 5, 2, 2, 3, 1, 1, 2, 1, 1, 4, 3},
+		{4, 1, 1, 4, 1, 2, 0, 3, 4, 2, 1, 3, 1, 1, 3, 0, 4, 1, 3, 1, 1, 0, 1, 0},
+		{1, 1, 1, 0, 0, 2, 1, 1, 0, 0, 0, 3, 1, 0, 0, 1, 3, 0, 1, 0, 1, 2, 0, 1},
+	}}
+	return d
+}
+
+// Bug: on a narrow terminal a card's body was cut at the right edge. At 80
+// columns the punch card's last visible column read 3 for 31, the review
+// outcomes legend ended at "commente" and PR throughput lost its newest days;
+// at 64 columns two card titles were cut as well.
+func TestChartsCardsShortenInsteadOfBeingCut(t *testing.T) {
+	th := theme.New(true)
+	for _, tc := range []struct {
+		w, h int
+		want map[string]string // the card's text without its bars
+	}{
+		{80, 21, map[string]string{
+			"throughput": "PR throughput per day ▁▂▁▁▃▄▁·▁▂▁█▅▂·▁▁▁▇▁▁· ▁·▁▁▃▂▁▁▁▁▁▄▄▄▂···▁▃▁· 08/16 09/06",
+			"outcomes":   "Review outcomes 23 appr cmnt chgrq aiko 11 bianca 7",
+			"punch":      "Activity punch card 0 4 8 12 16 20 All 31 22 58 69 31 23",
+		}},
+		{80, 37, map[string]string{
+			"matrix": "Who reviews whom rev↓ m00 m01 m02 m00 · 1 2 m01 1 · 3 m02 2 3 · m03 3 0 1 … 1 more in fullscreen",
+			"punch": "Activity punch card 0 4 8 12 16 20 Mon · 2 5 7 4 · Tue 2 3 6 5 · 2 Wed 3 1 4 5 2 3 " +
+				"Thu 2 1 11 28 5 3 Fri 11 5 19 17 7 9 Sat 10 6 10 5 9 2 Sun 3 4 3 2 4 4",
+		}},
+		{64, 21, map[string]string{
+			"throughput": "PR throughput ▄▁·▁▂▁█▅▂·▁▁▁▇▁▁· ▂▁▁▁▁▁▄▄▄▂···▁▃▁· 08/21 09/06",
+			"outcomes":   "Review outcomes aiko 11 bianca 7 alberto 5",
+			"ttfr":       "First review <1h 12 <4h 15 <1d 20",
+			"punch":      "Punch card 234 0 6 12 18 All 40 71 89 34",
+		}},
+		{64, 37, map[string]string{
+			"comments": "Comments 64 given given recv aiko 27 12 bianca 22 11 alberto 15 12",
+		}},
+	} {
+		c := NewCharts(&th, keys.Default())
+		c.SetSize(tc.w, tc.h)
+		_ = c.SetData(demoCharts())
+		c.grow = 1 // a sparkline grows in from nothing
+		for i, cd := range c.grid.cards {
+			want, ok := tc.want[cd.key()]
+			if !ok {
+				continue
+			}
+			got := gridCardText(c, i)
+			if cd.key() != "throughput" { // its tallest column is a full block
+				got = strings.Join(strings.Fields(strings.ReplaceAll(got, "█", "")), " ")
+			}
+			if got != want {
+				t.Errorf("%d×%d: %s card reads\n got %q\nwant %q", tc.w, tc.h, cd.key(), got, want)
+			}
+		}
+	}
+}
+
+// The same bug for a large team over a year, whose long logins and four-digit
+// counts took the cells the last digits needed: at 80 columns 1204 reviews
+// read 1. No width may cut a count, whatever else the card gives up.
+func TestChartsCardsNeverCutACount(t *testing.T) {
+	d := demoCharts()
+	d.Rows = []metrics.Row{
+		{Login: "christopher-oconnell", ReviewsGiven: 1204, Approved: 890, Commented: 250, ChangesReq: 64, CommentsGiven: 2310, CommentsRecv: 1987},
+		{Login: "maria-fernandez", ReviewsGiven: 967, Approved: 967, CommentsGiven: 1455, CommentsRecv: 1602},
+	}
+	d.Trend[len(d.Trend)-1].Median = 2914 * time.Hour // 121.4 days
+	d.Matrix.Counts[1][0], d.Matrix.Max = 1033, 1033
+	d.TTFR.Counts[0], d.Sizes.Counts[0], d.Aging.Buckets.Counts[0] = 1102, 1350, 1043
+	total := 0
+	for day := range d.Punch.Counts {
+		for hour := range d.Punch.Counts[day] {
+			d.Punch.Counts[day][hour] *= 25
+			total += d.Punch.Counts[day][hour]
+		}
+	}
+	d.Punch.Total = total
+	want := map[string][]string{
+		"outcomes": {"1204"}, "cycle": {"121.4d"}, "matrix": {"1033"}, "ttfr": {"1102"},
+		"size": {"1350"}, "comments": {"2310", "1987"}, "aging": {"1043"},
+	}
+
+	th := theme.New(true)
+	for _, h := range []int{21, 37} {
+		for w := 52; w <= 120; w++ { // wider cards drop nothing
+			c := NewCharts(&th, keys.Default())
+			c.SetSize(w, h)
+			_ = c.SetData(d)
+			c.grow = 1
+			rowHs, _, _ := c.gridGeometry()
+			for i, cd := range c.grid.cards {
+				row, _ := c.grid.position(i)
+				cardW, cardH := w/3-4, rowHs[row]-3
+				for _, line := range strings.Split(cd.body(c.ctx(), cardW, cardH, false), "\n") {
+					if got := lipgloss.Width(line); got > cardW {
+						t.Errorf("%d×%d: %s card has %d cells, its line %d: %q", w, h, cd.key(), cardW, got, plain(line))
+					}
+				}
+				words := strings.Fields(gridCardText(c, i))
+				for _, n := range want[cd.key()] {
+					if !slices.Contains(words, n) {
+						t.Errorf("%d×%d: %s card lost %s: %q", w, h, cd.key(), n, words)
+					}
+				}
+				if cd.key() != "punch" {
+					continue
+				}
+				// The hours lead. The first row after them, or the seven days
+				// where all are drawn, adds up to every event.
+				from, to := slices.Index(words, "Mon"), len(words)
+				if all := slices.Index(words, "All"); all >= 0 {
+					if from >= 0 {
+						to = from
+					}
+					from = all
+				}
+				sum := 0
+				for _, word := range words[from:to] {
+					n, _ := strconv.Atoi(word) // a day's name or a dot adds nothing
+					sum += n
+				}
+				if sum != total {
+					t.Errorf("%d×%d: punch card adds up to %d of %d events: %q", w, h, sum, total, words)
+				}
+			}
+		}
+	}
+}
+
+// Bug: the oldest open PR's line was cut at the right edge wherever it ran
+// out of cells, its number included.
+func TestOldestPRKeepsItsNumber(t *testing.T) {
+	th := theme.New(true)
+	d := demoCharts()
+	d.Aging.Stalest = []metrics.StalePR{{
+		Repo: "byte2pixel/gh-statline", Number: 1157, AgeDays: 95, Title: "Shorten Charts headlines",
+	}}
+	ctx := renderCtx{styleCtx: styleCtx{&th}, d: &d, grow: 1}
+	for w, want := range map[int]string{
+		60: "95d byte2pixel/gh-statline#1157 Shorten Charts headlines",
+		36: "95d byte2pixel/gh-statline#1157 Sho…",
+		29: "95d gh-statline#1157 Shorten…",
+		21: "95d gh-statline#1157",
+		17: "95d gh-stat…#1157",
+	} {
+		lines := strings.Split(plain(agingCard{}.body(ctx, w, 6, false)), "\n")
+		if got := lines[len(lines)-1]; got != want {
+			t.Errorf("%d cells: %q, want %q", w, got, want)
+		}
+	}
 }
