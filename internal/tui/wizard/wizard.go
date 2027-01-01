@@ -620,10 +620,7 @@ func (m Model) pickerHelp(st step) string {
 	if m.confirmQuit {
 		return m.quitNote()
 	}
-	l, esc := m.orgs, "quit"
-	if m.embedded {
-		esc = "back"
-	}
+	l, esc := m.orgs, m.firstEsc()
 	if st == stepTeam {
 		l, esc = m.teams, "back"
 	}
@@ -634,6 +631,15 @@ func (m Model) pickerHelp(st step) string {
 		esc = "clear filter"
 	}
 	return m.theme.HelpDesc.Render("↑/↓ move · / filter · enter select · esc " + esc)
+}
+
+// firstEsc is what the help calls esc on a step with none before it: quit in a
+// standalone wizard, back to the host in an embedded one.
+func (m Model) firstEsc() string {
+	if m.embedded {
+		return "back"
+	}
+	return "quit"
 }
 
 // quitNote stands in for a step's help line between the two escs that quit.
@@ -762,7 +768,11 @@ func (m Model) manualView() string {
 	if m.manErr != "" {
 		parts = append(parts, "", lipgloss.NewStyle().Foreground(m.theme.Bad).Render(m.manErr))
 	}
-	help := m.theme.HelpDesc.Render("tab/enter next field · enter on last field continues · esc back")
+	esc := "back"
+	if !m.hasOrgs {
+		esc = m.firstEsc()
+	}
+	help := m.theme.HelpDesc.Render("tab/enter next field · enter on last field continues · esc " + esc)
 	if m.confirmQuit {
 		help = m.quitNote()
 	}

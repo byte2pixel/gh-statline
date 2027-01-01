@@ -308,6 +308,37 @@ func TestTerminalAnswerDoesNotQuit(t *testing.T) {
 	}
 }
 
+// The manual form is the first step for an account without organizations, and
+// its help says what esc does there: quit setup when it is its own program,
+// back in the app or to the org list.
+func TestManualFormHelpNamesEsc(t *testing.T) {
+	embedded := New(orglessDoer{}, nil).Embedded(theme.New(true))
+	for _, tc := range []struct {
+		name string
+		wiz  Model
+		orgs []string
+		want string
+	}{
+		{"standalone, no orgs", New(orglessDoer{}, nil), nil, "esc quit"},
+		{"standalone, from the org list", New(scriptedDoer{}, nil), []string{"acme"}, "esc back"},
+		{"embedded, no orgs", embedded, nil, "esc back"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _ := tc.wiz.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+			m, _ = m.Update(viewerMsg{login: "mel", orgs: tc.orgs})
+			if tc.orgs != nil {
+				m = keys(m, kDown, kEnter) // past acme, to manual entry
+			}
+			if got := stepOf(m); got != stepManual {
+				t.Fatalf("on step %v, want the manual form", got)
+			}
+			if v := plainView(m); !strings.Contains(v, tc.want) {
+				t.Errorf("the help lacks %q:\n%s", tc.want, v)
+			}
+		})
+	}
+}
+
 // Outcome is the only reader of the wizard's private error, so its three
 // endings are pinned here: aborted, failed, and configured.
 func TestOutcome(t *testing.T) {
