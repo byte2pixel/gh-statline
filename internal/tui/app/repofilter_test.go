@@ -147,12 +147,13 @@ func TestTeamSwitchClearsRepoFilter(t *testing.T) {
 // and nothing at all while the filter is off.
 func TestHeaderShowsRepoScope(t *testing.T) {
 	deps, apiID, webID := multiRepoDeps(t)
-	m := New(deps)
+	model, _ := New(deps).Update(tea.WindowSizeMsg{Width: 110, Height: 24})
+	m := model.(Model)
 	header := func(m Model) string { return stripANSI(m.headerLine()) }
 	if h := header(m); strings.Contains(h, "acme/") || strings.Contains(h, "repos") {
 		t.Errorf("unfiltered header names a scope: %q", h)
 	}
-	model, _ := m.Update(overlays.ReposChosenMsg{IDs: []int64{apiID}})
+	model, _ = m.Update(overlays.ReposChosenMsg{IDs: []int64{apiID}})
 	m = model.(Model)
 	if h := header(m); !strings.Contains(h, "acme/api") {
 		t.Errorf("one-repo header = %q, want acme/api in it", h)

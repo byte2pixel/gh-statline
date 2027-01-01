@@ -11,34 +11,24 @@ import (
 	lipgloss "charm.land/lipgloss/v2"
 	zone "github.com/lrstanley/bubblezone/v2"
 
+	"github.com/byte2pixel/gh-statline/internal/text"
 	"github.com/byte2pixel/gh-statline/internal/tui/keys"
 	"github.com/byte2pixel/gh-statline/internal/tui/theme"
 )
 
 // card is one card in a grid, drawn from the page's render context C.
 // A headline has w cells and is cut past them, so it picks its wording with
-// fitHeadline. Bodies must fit within (w, h) in the grid; fullscreen bodies
-// may run long, the viewport scrolls them. A card with nothing to draw says
-// so in its headline and returns "" as its body.
+// text.Fit. That may leave the title alone, and a wording that is only a
+// number belongs under a title that says what it counts. Bodies must fit
+// within (w, h) in the grid; fullscreen bodies may run long, the viewport
+// scrolls them. A card with nothing to draw says so in its headline and
+// returns "" as its body.
 type card[C any] interface {
 	key() string
 	title() string
 	headline(ctx C, w int) string
 	body(ctx C, w, h int, full bool) string
 	export(ctx C) (headers []string, rows [][]string)
-}
-
-// fitHeadline picks the first of forms, given longest first, that fits w
-// cells. It answers "" when none does: the title alone beats a number cut at
-// the edge, which reads as another number. A form that is only a number
-// belongs under a title that says what it counts.
-func fitHeadline(w int, forms ...string) string {
-	for _, s := range forms {
-		if lipgloss.Width(s) <= w {
-			return s
-		}
-	}
-	return ""
 }
 
 // styleCtx is the style vocabulary every card shares; each page embeds it
@@ -70,10 +60,16 @@ func (s styleCtx) markColor(slot int) color.Color {
 	return s.th.Accent
 }
 
-const (
-	maxCardOuterH = 14
-	fullHint      = "esc back · j/k scroll · h/l pan · y copy"
-)
+const maxCardOuterH = 14
+
+// fullHints is the fullscreen key hint, longest first. The copy key is the
+// first to be dropped because the help footer names it too.
+var fullHints = []string{
+	"esc back · j/k scroll · h/l pan · y copy",
+	"esc back · j/k scroll · h/l pan",
+	"esc back · hjkl scroll",
+	"esc back",
+}
 
 // cardGrid is the shell the charts and trends pages share: a grid of cards
 // with one focused, any of which expands to a scrollable fullscreen body.
@@ -90,12 +86,12 @@ type cardGrid[C any] struct {
 	// rendering while the page has nothing to draw: a card indexing an
 	// empty series would panic. styleHead styles a card's headline for the
 	// grid or the fullscreen title; nil keeps the card's own styling. hint
-	// replaces the fullscreen key hint for a card whose keys differ from
-	// the viewport's; nil, or an empty answer, keeps the shared one.
+	// replaces fullHints for a card whose keys differ from the viewport's;
+	// nil, or an empty answer, keeps them.
 	ctx       func() C
 	ready     func() bool
 	styleHead func(s string, full bool) string
-	hint      func(key string) string
+	hint      func(key string) []string
 
 	focus         int
 	full          string         // fullscreen card key, "" = grid
@@ -288,6 +284,21 @@ func (g *cardGrid[C]) head(s string, full bool) string {
 	return g.styleHead(s, full)
 }
 
+// fullTitle is the fullscreen card's title line. The headline keeps its
+// wording and the key hint takes the cells it leaves.
+func (g *cardGrid[C]) fullTitle(ctx C, active card[C]) string {
+	hints := fullHints
+	if g.hint != nil {
+		if h := g.hint(active.key()); len(h) > 0 {
+			hints = h
+		}
+	}
+	line := lipgloss.NewStyle().Bold(true).Foreground(g.th.Primary).Render(active.title()) + "  "
+	line += g.head(active.headline(ctx, g.width-lipgloss.Width(line)), true) + "   "
+	line += g.th.HelpDesc.Render(text.Fit(g.width-lipgloss.Width(line), hints...))
+	return lipgloss.NewStyle().MaxWidth(g.width).Render(line)
+}
+
 // viewFull renders the fullscreen card: title line, scrolled body, and a
 // scroll indicator that is always present (even blank) so the view is
 // exactly height lines.
@@ -296,17 +307,6 @@ func (g *cardGrid[C]) viewFull(ctx C) string {
 	if active == nil {
 		return ""
 	}
-	hint := fullHint
-	if g.hint != nil {
-		if h := g.hint(active.key()); h != "" {
-			hint = h
-		}
-	}
-	title := lipgloss.NewStyle().Bold(true).Foreground(g.th.Primary).Render(active.title()) + "  "
-	title += g.head(active.headline(ctx, g.width-lipgloss.Width(title)), true) +
-		"   " + g.th.HelpDesc.Render(hint)
-	title = lipgloss.NewStyle().MaxWidth(g.width).Render(title)
-
 	indicator := ""
 	if total := g.vp.TotalLineCount(); total > g.vp.Height() {
 		top := g.vp.YOffset() + 1
@@ -314,7 +314,7 @@ func (g *cardGrid[C]) viewFull(ctx C) string {
 		indicator = g.th.HelpDesc.Render(fmt.Sprintf(
 			"  rows %d–%d of %d · %d%%", top, bottom, total, int(g.vp.ScrollPercent()*100)))
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, title, g.vp.View(), indicator)
+	return lipgloss.JoinVertical(lipgloss.Left, g.fullTitle(ctx, active), g.vp.View(), indicator)
 }
 
 // splitRows divides avail lines into n card rows, spreading the remainder

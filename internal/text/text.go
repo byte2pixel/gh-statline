@@ -51,5 +51,17 @@ func Width(s string) int { return ansi.StringWidth(s) }
 // a UTF-8 sequence or a wide character; a fitting s comes back unchanged.
 func Truncate(s string, w int) string { return ansi.Truncate(s, w, "…") }
 
+// Fit picks the first of forms, given longest first, that fits w cells. It
+// answers "" when none does: saying nothing beats a number cut at the edge,
+// which reads as another number.
+func Fit(w int, forms ...string) string {
+	for _, s := range forms {
+		if Width(s) <= w {
+			return s
+		}
+	}
+	return ""
+}
+
 // Clip caps s at w cells with no ellipsis.
 func Clip(s string, w int) string { return ansi.Truncate(s, w, "") }

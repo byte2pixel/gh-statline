@@ -69,11 +69,15 @@ func NewCharts(th *theme.Theme, km keys.KeyMap) *Charts {
 		}
 		return c.theme.HelpDesc.Render(s)
 	}
-	c.grid.hint = func(key string) string {
-		if key == "aging" {
-			return "esc back · j/k pick · o open · y copy"
+	c.grid.hint = func(key string) []string {
+		switch key {
+		case "aging":
+			return []string{"esc back · j/k pick · o open · y copy", "esc back · j/k pick · o open", "esc back"}
+		case "matrix":
+			return []string{"esc back · j/k rows · h/l columns · y copy", "esc back · j/k rows · h/l columns",
+				"esc back · hjkl scroll", "esc back"}
 		}
-		return ""
+		return nil
 	}
 	return c
 }
@@ -276,11 +280,6 @@ func (c *Charts) viewFullMatrix() string {
 	rowOff := min(c.mRow, max(rows-visRows, 0))
 	colOff := min(c.mCol, max(cols-visCols, 0))
 
-	title := lipgloss.NewStyle().Bold(true).Foreground(c.theme.Primary).Render(active.title()) + "  "
-	title += c.theme.Header.Render(active.headline(ctx, c.grid.width-lipgloss.Width(title))) +
-		"   " + c.theme.HelpDesc.Render("esc back · j/k rows · h/l columns · y copy")
-	title = lipgloss.NewStyle().MaxWidth(c.grid.width).Render(title)
-
 	body := matrixCard{}.pinnedGrid(ctx, rowOff, colOff, visRows, visCols)
 	// Pad so the indicator always sits on the last line: title + header +
 	// visRows + indicator = height.
@@ -295,7 +294,7 @@ func (c *Charts) viewFullMatrix() string {
 			colOff+1, min(colOff+visCols, cols), cols))
 	}
 
-	parts := append([]string{title}, body...)
+	parts := append([]string{c.grid.fullTitle(ctx, active)}, body...)
 	parts = append(parts, indicator)
 	return lipgloss.JoinVertical(lipgloss.Left, parts...)
 }
